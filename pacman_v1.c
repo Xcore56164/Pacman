@@ -12,20 +12,17 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-#ifdef _WIN32
-#include <conio.h>
-#include <windows.h>
-#else
 #include <unistd.h>
 #include <termios.h>
 #include <fcntl.h>
-#endif
 
 /* ---------- Constantes ---------- */
+/*Plateau*/
 #define NB_LIGNES    31
 #define NB_COLONNES  28
 #define FICHIER_PLATEAU "grillePacman.txt"
 
+/*Entité*/
 #define MUR      '#'
 #define VIDE     ' '
 #define PACMAN   'G'
@@ -33,6 +30,16 @@
 #define INKY     'I'
 #define PINKY    'P'
 #define CLYDE    'C'
+
+/*Direction*/
+#define HAUT    'z'
+#define BAS     's'
+#define DROITE  'd'
+#define GAUCHE  'q'
+
+/*Message*/
+#define M_READY "READY"
+#define M_LOSE "GAMEOVER"
 
 #define PAUSE_MS 200   /* durée d'une itération en millisecondes */
 
@@ -43,18 +50,11 @@ typedef char t_plateau[NB_LIGNES][NB_COLONNES];
 
 /** @brief Fait une pause de nbMs millisecondes. */
 void pause_ms(int nbMs){
-#ifdef _WIN32
-    Sleep(nbMs);
-#else
     usleep(nbMs * 1000);
-#endif
 }
 
 /** @brief Retourne 1 si une touche a été frappée, 0 sinon. */
 int toucheFrappee(void){
-#ifdef _WIN32
-    return _kbhit();
-#else
     struct termios ancien, nouveau;
     int ch, ancienFlags;
 
@@ -74,25 +74,16 @@ int toucheFrappee(void){
         return 1;
     }
     return 0;
-#endif
 }
 
 /** @brief Lit la touche frappée (à appeler seulement si toucheFrappee() vaut 1). */
 char lireTouche(void){
-#ifdef _WIN32
-    return (char)_getch();
-#else
     return (char)getchar();
-#endif
 }
 
 /** @brief Efface l'écran et replace le curseur en haut à gauche. */
 void effacerEcran(void){
-#ifdef _WIN32
-    system("cls");
-#else
     system("clear");
-#endif
 }
 
 /* ---------- Plateau ---------- */
@@ -116,9 +107,6 @@ void chargerPlateau(t_plateau plateau, char fichier[]){
         }
         /* on saute la fin de ligne (\n ou \r\n) */
         c = (char)fgetc(f);
-        if (c == '\r'){
-            fgetc(f);
-        }
     }
     fclose(f);
 }
@@ -168,13 +156,13 @@ void afficher(t_plateau plateau, char message[],
 void caseVoisine(int lig, int col, char dir, int *nouvLig, int *nouvCol){
     *nouvLig = lig;
     *nouvCol = col;
-    if (dir == 'z'){
+    if (dir == HAUT){
         *nouvLig = lig - 1;
-    } else if (dir == 's'){
+    } else if (dir == BAS){
         *nouvLig = lig + 1;
-    } else if (dir == 'q'){
+    } else if (dir == GAUCHE){
         *nouvCol = (col - 1 + NB_COLONNES) % NB_COLONNES;
-    } else if (dir == 'd'){
+    } else if (dir == DROITE){
         *nouvCol = (col + 1) % NB_COLONNES;
     }
 }
@@ -213,14 +201,14 @@ int main(void){
     int ligI = 14, colI = 11;
     int ligP = 14, colP = 13;
     int ligC = 14, colC = 15;
-    char dirActuelle = 'q';   /* Pacman part vers la gauche */
-    char dirDemandee = 'q';
+    char dirActuelle = GAUCHE;   /* Pacman part vers la gauche */
+    char dirDemandee = GAUCHE;
     int partieFinie = 0;
 
     chargerPlateau(plateau, FICHIER_PLATEAU);
 
     /* Écran de départ */
-    afficher(plateau, "READY", ligPac, colPac, ligB, colB, ligI, colI, ligP, colP, ligC, colC);
+    afficher(plateau, M_READY, ligPac, colPac, ligB, colB, ligI, colI, ligP, colP, ligC, colC);
     pause_ms(3000);
 
     /* Boucle de jeu : une itération = une case de déplacement */
@@ -228,7 +216,7 @@ int main(void){
         /* 1. lecture des touches (sans bloquer) */
         while (toucheFrappee()){
             char t = lireTouche();
-            if (t == 'z' || t == 'q' || t == 's' || t == 'd'){
+            if (t == HAUT || t == GAUCHE || t == BAS || t == DROITE){
                 dirDemandee = t;
             }
         }
@@ -245,7 +233,7 @@ int main(void){
         /* 4. affichage */
         if (partieFinie){
             /* en fin de partie, plus de personnages à l'écran */
-            afficher(plateau, "GAME OVER", -1, -1, -1, -1, -1, -1, -1, -1, -1, -1);
+            afficher(plateau, M_LOSE, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1);
         } else {
             afficher(plateau, "", ligPac, colPac, ligB, colB, ligI, colI, ligP, colP, ligC, colC);
             pause_ms(PAUSE_MS);
