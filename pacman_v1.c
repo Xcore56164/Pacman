@@ -95,7 +95,6 @@ void effacerEcran(void){
  */
 void chargerPlateau(t_plateau plateau, char fichier[]){
     FILE *f = fopen(fichier, "r");
-    char c;
 
     if (f == NULL){
         printf("Erreur : impossible d'ouvrir %s\n", fichier);
@@ -106,7 +105,7 @@ void chargerPlateau(t_plateau plateau, char fichier[]){
             plateau[lig][col] = (char)fgetc(f);
         }
         /* on saute la fin de ligne (\n ou \r\n) */
-        c = (char)fgetc(f);
+        fgetc(f);
     }
     fclose(f);
 }
