@@ -1,0 +1,357 @@
+/**
+ * @file pacman_v2.c
+ * @brief SAE S1.01 - Pacman, version 2
+ *
+ * Contenu de la version 2 :
+ * - Score
+ * - Gomme
+ * - Entête
+ * - Cerise
+ */
+#include <stdio.h>
+#include <stdlib.h>
+
+#include <unistd.h>
+#include <termios.h>
+#include <fcntl.h>
+
+/* ---------- Constantes ---------- */
+/*Plateau*/
+#define NB_LIGNES    31
+#define NB_COLONNES  28
+#define FICHIER_PLATEAU "grillePacman.txt"
+#define MUR      '#'
+#define VIDE     ' '
+
+/*Entité*/
+#define PACMAN   'G'
+#define BLINKY   'B'
+#define INKY     'I'
+#define PINKY    'P'
+#define CLYDE    'C'
+
+/*Objet*/
+#define GOMME         '.'
+#define SUPER_GOMME   'O'
+#define CERISE        'c'
+
+/*Position de la cerise*/
+#define CERISE_LIG 17
+#define CERISE_COL 13
+/*Seuils de score d'apparition de la cerise*/
+#define CERISE_SEUIL_1 70
+#define CERISE_SEUIL_2 170
+/*Durée d'apparition de la cerise (en itération)*/
+#define CERISE_DUREE 30
+
+/*Direction*/
+#define HAUT    'z'
+#define BAS     's'
+#define DROITE  'd'
+#define GAUCHE  'q'
+
+/*Message*/
+#define M_READY  "READY"
+#define M_LOSE   "GAMEOVER"
+#define ENTETE_TAILLE 80
+
+/*Score*/
+#define GOMME_SC    10
+#define SGOMME_SC   50
+#define CERISE_SC   100
+
+/*Durée*/
+#define PAUSE_MS 200   /* durée d'une itération en millisecondes */
+
+/* ---------- Types ---------- */
+typedef char t_plateau[NB_LIGNES][NB_COLONNES];
+typedef char t_entete[ENTETE_TAILLE];
+
+/* ---------- Fonctions système (portables Linux / Windows) ---------- */
+
+/** @brief Fait une pause de nbMs millisecondes. */
+void pause_ms(int nbMs){
+    usleep(nbMs * 1000);
+}
+
+/** @brief Retourne 1 si une touche a été frappée, 0 sinon. */
+int toucheFrappee(void){
+    struct termios ancien, nouveau;
+    int ch, ancienFlags;
+
+    tcgetattr(STDIN_FILENO, &ancien);
+    nouveau = ancien;
+    nouveau.c_lflag &= ~(ICANON | ECHO);          /* pas d'attente d'Entrée, pas d'écho */
+    tcsetattr(STDIN_FILENO, TCSANOW, &nouveau);
+    ancienFlags = fcntl(STDIN_FILENO, F_GETFL, 0);
+    fcntl(STDIN_FILENO, F_SETFL, ancienFlags | O_NONBLOCK);
+
+    ch = getchar();
+
+    tcsetattr(STDIN_FILENO, TCSANOW, &ancien);
+    fcntl(STDIN_FILENO, F_SETFL, ancienFlags);
+    if (ch != EOF){
+        ungetc(ch, stdin);
+        return 1;
+    }
+    return 0;
+}
+
+/** @brief Lit la touche frappée (à appeler seulement si toucheFrappee() vaut 1). */
+char lireTouche(void){
+    return (char)getchar();
+}
+
+/** @brief Efface l'écran et replace le curseur en haut à gauche. */
+void effacerEcran(void){
+    system("clear");
+}
+
+/* ---------- Plateau ---------- */
+
+/**
+ * @brief Charge le plateau depuis un fichier texte (31 lignes de 28 caractères).
+ * @param plateau [out] tableau à remplir
+ * @param fichier nom du fichier
+ */
+void chargerPlateau(t_plateau plateau, char fichier[]){
+    FILE *f = fopen(fichier, "r");
+
+    if (f == NULL){
+        printf("Erreur : impossible d'ouvrir %s\n", fichier);
+        exit(EXIT_FAILURE);
+    }
+    for (int lig = 0; lig < NB_LIGNES; lig++){
+        for (int col = 0; col < NB_COLONNES; col++){
+            plateau[lig][col] = (char)fgetc(f);
+        }
+        /* on saute la fin de ligne (\n ou \r\n) */
+        fgetc(f);
+    }
+    fclose(f);
+}
+
+/**
+ * @brief Compte le nombre de gommes et de super gommes.
+ */
+int compterGommes(t_plateau plateau){
+    int nbGommes = 0;
+
+    for (int lig = 0; lig < NB_LIGNES; lig ++){
+        for (int col = 0; col < NB_COLONNES; col ++){
+            if (plateau[lig][col]==GOMME || plateau[lig][col]==SUPER_GOMME){
+                nbGommes ++;
+            }
+        }
+    }
+    return nbGommes;
+}
+
+/**
+ * @brief Affiche l'entête puis le plateau avec les 5 personnages.
+ * @param plateau le plateau (murs, gommes)
+ * @param message message de l'entête (READY, GAME OVER ou "")
+ * @param ligPac, colPac position de Pacman
+ * @param ligB, colB position de Blinky (idem pour Inky, Pinky, Clyde)
+ */
+void afficher(t_plateau plateau, char message[],
+              int ligPac, int colPac,
+              int ligB, int colB, int ligI, int colI,
+              int ligP, int colP, int ligC, int colC){
+    effacerEcran();
+    printf("%s\n\n", message);
+
+    for (int lig = 0; lig < NB_LIGNES; lig++){
+        for (int col = 0; col < NB_COLONNES; col++){
+            if (lig == ligPac && col == colPac){
+                printf("%2c", PACMAN);
+            } else if (lig == ligB && col == colB){
+                printf("%2c", BLINKY);
+            } else if (lig == ligI && col == colI){
+                printf("%2c", INKY);
+            } else if (lig == ligP && col == colP){
+                printf("%2c", PINKY);
+            } else if (lig == ligC && col == colC){
+                printf("%2c", CLYDE);
+            } else {
+                printf("%2c", plateau[lig][col]);
+            }
+        }
+        printf("\n");
+    }
+    fflush(stdout);
+}
+
+/* ---------- Déplacements ---------- */
+
+/**
+ * @brief Calcule la case voisine de (lig, col) dans la direction dir.
+ *        Gère le tunnel : sortir à droite ramène à gauche et inversement.
+ */
+void caseVoisine(int lig, int col, char dir, int *nouvLig, int *nouvCol){
+    *nouvLig = lig;
+    *nouvCol = col;
+    if (dir == HAUT){
+        *nouvLig = lig - 1;
+    } else if (dir == BAS){
+        *nouvLig = lig + 1;
+    } else if (dir == GAUCHE){
+        *nouvCol = (col - 1 + NB_COLONNES) % NB_COLONNES;
+    } else if (dir == DROITE){
+        *nouvCol = (col + 1) % NB_COLONNES;
+    }
+}
+
+/** @brief Retourne 1 si Pacman peut aller sur cette case (pas un mur). */
+int estLibre(t_plateau plateau, int lig, int col){
+    return plateau[lig][col] != MUR;
+}
+
+/**
+ * @brief Déplace Pacman d'une case.
+ *        On essaie d'abord la direction demandée par le joueur ; si elle est
+ *        bloquée, Pacman continue dans sa direction actuelle (s'il peut).
+ */
+void deplacerPacman(t_plateau plateau, int *lig, int *col,
+                    char *dirActuelle, char dirDemandee){
+    int l, c;
+
+    caseVoisine(*lig, *col, dirDemandee, &l, &c);
+    if (estLibre(plateau, l, c)){
+        *dirActuelle = dirDemandee;
+    }
+    caseVoisine(*lig, *col, *dirActuelle, &l, &c);
+    if (estLibre(plateau, l, c)){
+        *lig = l;
+        *col = c;
+    }
+}
+/**
+ * @brief Mange la case en dessous de Pacman.
+ *        Augmente le score (Gomme = 10, Super Gomme = 50, Cerise = 100)
+ *        Supprime la gomme ou la super gomme (cerise gérer par gererCerise)
+ *        Fait varier les compteurs de gommes restantes et mangées
+ */
+void manger(t_plateau plateau, int ligPac, int colPac,
+            int *score, int *nbGommesRestantes, int *nbGommesMangees){
+
+    if (plateau[ligPac][colPac]==GOMME){
+        (*nbGommesMangees)++;
+        (*nbGommesRestantes)--;
+        *score += GOMME_SC;
+    }
+    
+    if (plateau[ligPac][colPac]==SUPER_GOMME){
+        (*nbGommesMangees)++;
+        (*nbGommesRestantes)--;
+        *score += SGOMME_SC;
+    }
+    
+    if (plateau[ligPac][colPac]==CERISE){
+        *score += CERISE_SC;
+    }
+
+    plateau[ligPac][colPac] = VIDE;
+}
+
+/**
+ * @brief Gere l'apparition de la cerise.
+ *        Remet le compteur à 0 si la cerise a été mangé
+ *        Fait apparaître la cerise si le score atteint 70 ou 170
+ */
+void gererCerise(t_plateau plateau, int score, int *dureeCerise, int *nbApparitions){
+
+    if (plateau[CERISE_LIG][CERISE_COL] == CERISE){
+        /* cerise à l'écran : le compteur diminue, elle disparaît à 0 */
+        (*dureeCerise)--;
+        if (*dureeCerise <= 0){
+            *dureeCerise = 0;
+            plateau[CERISE_LIG][CERISE_COL] = VIDE;
+        }
+    } else {
+        /* pas de cerise (mangée ou pas encore apparue) */
+        *dureeCerise = 0;
+        if ((*nbApparitions == 0 && (score-CERISE_SC*(*nbApparitions)) >= CERISE_SEUIL_1) ||
+            (*nbApparitions == 1 && (score-CERISE_SC*(*nbApparitions)) >= CERISE_SEUIL_2)){
+            plateau[CERISE_LIG][CERISE_COL] = CERISE;
+            *dureeCerise = CERISE_DUREE;
+            (*nbApparitions)++;
+        }
+    }
+}
+
+/* ---------- Programme principal ---------- */
+int main(void){
+    t_plateau plateau;
+
+    /* positions initiales (lignes/colonnes comptées à partir de 0) */
+    int ligPac = 23, colPac = 13; /* Pacman */
+    int ligB = 11, colB = 13; /* Blinky */
+    int ligI = 14, colI = 11; /* Inky */
+    int ligP = 14, colP = 13; /* Pinky */
+    int ligC = 14, colC = 15; /* Clyde */
+
+    char dirActuelle = GAUCHE;   /* Pacman part vers la gauche */
+    char dirDemandee = GAUCHE;
+
+    t_entete entete = "";
+
+    int partieFinie = 0; /* 1 si la partie est terminé 0 sinon */
+
+    int score = 0;
+    int nbGommesMangees = 0;
+    int dureeCerise = 0;
+    int nbApparitionsCerise = 0; /* nombre de cerises déjà apparues (0, 1 ou 2) */
+
+
+    /* Initialisation du plateau */
+    chargerPlateau(plateau, FICHIER_PLATEAU);
+
+    /* Vérification du nombre de gomme*/
+    int nbGommesRestantes = compterGommes(plateau);
+
+    /* Écran de départ */
+    sprintf(entete, "   SCORE : %d  |  GOMMES RESTANTES : %d  |  %s", score, nbGommesRestantes, M_READY);
+    afficher(plateau, entete, ligPac, colPac, ligB, colB, ligI, colI, ligP, colP, ligC, colC);
+    pause_ms(3000);
+
+    /* Boucle de jeu : une itération = une case de déplacement */
+    while (!partieFinie){
+        /* 1. lecture des touches (sans bloquer) */
+        while (toucheFrappee()){
+            char t = lireTouche();
+            if (t == HAUT || t == GAUCHE || t == BAS || t == DROITE){
+                dirDemandee = t;
+            }
+        }
+
+        /* 2. déplacement de Pacman */
+        deplacerPacman(plateau, &ligPac, &colPac, &dirActuelle, dirDemandee);
+
+        /* 3. manger la case actuelle (+ score) */
+        manger(plateau, ligPac, colPac, &score, &nbGommesRestantes, &nbGommesMangees);
+
+        /* 4. gestion de l'apparition de la cerise*/
+        gererCerise(plateau, score, &dureeCerise, &nbApparitionsCerise);
+
+        /* 5. collision avec un fantôme (immobile dans cette version) */
+        if ((ligPac == ligB && colPac == colB) || (ligPac == ligI && colPac == colI) ||
+            (ligPac == ligP && colPac == colP) || (ligPac == ligC && colPac == colC)){
+            partieFinie = 1;
+        }
+
+        /* 6. affichage */
+        if (partieFinie){
+            sprintf(entete, "   SCORE : %d  |  GOMMES RESTANTES : %d  |  %s", score, nbGommesRestantes, M_LOSE);
+            /* en fin de partie, plus de personnages à l'écran */
+            afficher(plateau, entete, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1);
+        } else {
+            /*Remplie le message d'entête avec les valeurs score et gommes restantes.*/
+            sprintf(entete, "   SCORE : %d  |  GOMMES RESTANTES : %d", score, nbGommesRestantes);
+
+            afficher(plateau, entete, ligPac, colPac, ligB, colB, ligI, colI, ligP, colP, ligC, colC);
+            pause_ms(PAUSE_MS);
+        }
+    }
+    return EXIT_SUCCESS;
+}
