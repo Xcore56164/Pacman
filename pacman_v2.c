@@ -7,6 +7,9 @@
  * - Gomme
  * - Entête
  * - Cerise
+ * 
+ * @author Thomas Mousseau
+ * @date 18 nov. 2026
  */
 #include <stdio.h>
 #include <stdlib.h>
