@@ -1,5 +1,5 @@
 /**
- * @file pacman_v2.c
+ * @file pacman_v3.c
  * @brief SAE S1.01 - Pacman, version 3
  *
  * Contenu de la version 3 :
@@ -82,7 +82,7 @@ const int POS_ABSENTE_FANT[NB_FANTOMES] = {POS_ABSENTE, POS_ABSENTE, POS_ABSENTE
 
 /*Message*/
 #define M_READY  "READY"
-#define M_LOSE   "GAMEOVER"
+#define M_LOSE   "GAME OVER"
 #define ENTETE_TAILLE 80
 
 /*Score*/
@@ -291,7 +291,7 @@ void manger(t_plateau plateau, int ligPac, int colPac,
  *        Remet le compteur à 0 si la cerise a été mangé
  *        Fait apparaître la cerise si le score atteint 70 ou 170
  */
-void gererCerise(t_plateau plateau, int score, int *dureeCerise, int *nbApparitions){
+void gererCerise(t_plateau plateau, int score, int *dureeCerise, int nbGommesMangees){
 
     if (plateau[CERISE_LIG][CERISE_COL] == CERISE){
         /* cerise à l'écran : le compteur diminue, elle disparaît à 0 */
@@ -303,11 +303,9 @@ void gererCerise(t_plateau plateau, int score, int *dureeCerise, int *nbAppariti
     } else {
         /* pas de cerise (mangée ou pas encore apparue) */
         *dureeCerise = 0;
-        if ((*nbApparitions == 0 && (score-CERISE_SC*(*nbApparitions)) >= CERISE_SEUIL_1) ||
-            (*nbApparitions == 1 && (score-CERISE_SC*(*nbApparitions)) >= CERISE_SEUIL_2)){
+        if ((nbGommesMangees == CERISE_SEUIL_1) || (nbGommesMangees == CERISE_SEUIL_2)){
             plateau[CERISE_LIG][CERISE_COL] = CERISE;
             *dureeCerise = CERISE_DUREE;
-            (*nbApparitions)++;
         }
     }
 }
@@ -359,7 +357,6 @@ int main(void){
     int score = 0;
     int nbGommesMangees = 0;
     int dureeCerise = 0;
-    int nbApparitionsCerise = 0; /* nombre de cerises déjà apparues (0, 1 ou 2) */
 
 
     /* Initialisation du plateau */
@@ -390,7 +387,7 @@ int main(void){
         manger(plateau, ligPac, colPac, &score, &nbGommesRestantes, &nbGommesMangees);
 
         /* 4. gestion de l'apparition de la cerise*/
-        gererCerise(plateau, score, &dureeCerise, &nbApparitionsCerise);
+        gererCerise(plateau, score, &dureeCerise, nbGommesMangees);
 
         /* 5. collision avec un fantôme (immobile dans cette version) */
         if ((ligPac == ligFant[BLINKY] && colPac == colFant[BLINKY]) || (ligPac == ligFant[INKY] && colPac == colFant[INKY]) ||
