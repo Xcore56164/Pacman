@@ -11,6 +11,7 @@
  */
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include <unistd.h>
 #include <termios.h>
@@ -458,6 +459,29 @@ void gererCerise(t_plateau plateau, int *dureeCerise, int *nbApparitions, int nb
     }
 }
 
+
+int collision(int ligPac, int colPac, int ancLigPac, int ancColPac, t_fantome ligFant, t_fantome colFant, t_fantome ancLigFant, t_fantome ancColFant){
+    for (int fantome = 0; fantome < NB_FANTOMES; fantome++){
+        if ((ligPac==ligFant[fantome] && colPac==colFant[fantome]) ||
+            (ligPac==ancLigFant[fantome] && colPac==ancColFant[fantome]
+                && ancLigPac==ligFant[fantome] && ancColPac==colFant[fantome])){
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/**
+ * @brief créer le message d'entête avec le score et le nombre de gommes restantes (+ les décos)
+ */
+void creerEntete(t_entete entete, int score, int nbGommesRestantes, char message[]){
+    if (strcmp("", message)!=0){
+        sprintf(entete, "   SCORE : %d  |  GOMMES RESTANTES : %d | %s", score, nbGommesRestantes, message);
+    } else {
+        sprintf(entete, "   SCORE : %d  |  GOMMES RESTANTES : %d", score, nbGommesRestantes);
+    }
+}
+
 /* ---------- Programme principal ---------- */
 int main(void){
     t_plateau plateau;
@@ -503,6 +527,10 @@ int main(void){
     dehors[CLYDE] = 0;
     dehors[BLINKY] = 1; /* Blinky commencent hors de la boîte */
 
+    /* Ancienne position de pacman et des fantômes */
+    int ancLigPac, ancColPac;
+    t_fantome ancLigFant, ancColFant;
+
     t_distances distPac; /* distance de chaque case à Pacman */
 
     t_entete entete = "";
@@ -522,7 +550,7 @@ int main(void){
     int nbGommesRestantes = compterGommes(plateau);
 
     /* Écran de départ */
-    sprintf(entete, "   SCORE : %d  |  GOMMES RESTANTES : %d  |  %s", score, nbGommesRestantes, M_READY);
+    creerEntete(entete, score, nbGommesRestantes, M_READY);
     afficher(plateau, entete, ligPac, colPac, ligFant, colFant);
     pause_ms(3000);
 
@@ -536,10 +564,18 @@ int main(void){
             }
         }
 
-        /* 2. déplacement de Pacman */
+        /* 2. Enregistrement des anciennes positions */
+        ancLigPac = ligPac;
+        ancColPac = colPac;
+        for (int fantome = 0; fantome < NB_FANTOMES; fantome++){
+            ancLigFant[fantome]=ligFant[fantome];
+            ancColFant[fantome]=colFant[fantome];
+        }
+
+        /* 3. déplacement de Pacman */
         deplacerPacman(plateau, &ligPac, &colPac, &dirActuelle, dirDemandee);
 
-        /* 3. déplacement des fantômes (distances calculées depuis la nouvelle position de Pacman) */
+        /* 4. déplacement des fantômes (distances calculées depuis la nouvelle position de Pacman) */
         calculerDistances(plateau, ligPac, colPac, distPac);
 
         deplacerFantome(plateau, BLINKY, distPac, ligFant, colFant, dirFant, dehors);
@@ -547,26 +583,29 @@ int main(void){
         deplacerFantome(plateau, PINKY, distPac, ligFant, colFant, dirFant, dehors);
         deplacerFantome(plateau, CLYDE, distPac, ligFant, colFant, dirFant, dehors);
 
-        /* 4. manger la case actuelle (+ score) */
+        /* 5. manger la case actuelle (+ score) */
         manger(plateau, ligPac, colPac, &score, &nbGommesRestantes, &nbGommesMangees);
 
-        /* 5. gestion de l'apparition de la cerise*/
+        /* 6. gestion de l'apparition de la cerise*/
         gererCerise(plateau, &dureeCerise, &nbApparitionsCerise, nbGommesMangees);
 
-        /* 6. collision avec un fantôme (à refaire car pas adapter au mouvement des fantomes) */
-        if ((ligPac == ligFant[BLINKY] && colPac == colFant[BLINKY]) || (ligPac == ligFant[INKY] && colPac == colFant[INKY]) ||
-            (ligPac == ligFant[PINKY] && colPac == colFant[PINKY]) || (ligPac == ligFant[CLYDE] && colPac == colFant[CLYDE])){
+        /* 7. si il n'y a plus de gomme alors = victoire*/
+        if (nbGommesRestantes==0){
             partieFinie = 1;
         }
 
-        /* 7. affichage */
+        /* 8. collision avec un fantôme = défaite */
+        if (collision(ligPac, colPac, ancLigPac, ancColPac, ligFant, colFant, ancLigFant, ancColFant)){
+            partieFinie = 1;
+        }
+
+        /* 9. affichage */
         if (partieFinie){
-            sprintf(entete, "   SCORE : %d  |  GOMMES RESTANTES : %d  |  %s", score, nbGommesRestantes, M_LOSE);
+            creerEntete(entete, score, nbGommesRestantes, M_LOSE);
             /* en fin de partie, plus de personnages à l'écran */
             afficher(plateau, entete, POS_ABSENTE, POS_ABSENTE, POS_ABSENTE_FANT, POS_ABSENTE_FANT);
         } else {
-            /*Remplie le message d'entête avec les valeurs score et gommes restantes.*/
-            sprintf(entete, "   SCORE : %d  |  GOMMES RESTANTES : %d", score, nbGommesRestantes);
+            creerEntete(entete, score, nbGommesRestantes, "");
 
             afficher(plateau, entete, ligPac, colPac, ligFant, colFant);
             pause_ms(PAUSE_MS);
