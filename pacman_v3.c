@@ -4,6 +4,7 @@
  *
  * Contenu de la version 3 :
  * - Déplacement des fantômes
+ * - Détéction des collisions par croisement
  * - Condition de victoire
  * 
  * @author Thomas Mousseau
@@ -87,6 +88,9 @@ const char DIR_LIST[NB_DIR] = { HAUT, BAS, GAUCHE, DROITE };
 #define M_READY  "READY"
 #define M_LOSE   "GAME OVER"
 #define ENTETE_TAILLE 80
+#define TITRE    "P A C M A N"
+#define BANDEAU_LARGEUR (NB_COLONNES * 2)   /* largeur du plateau affiché (2 caractères par case) */
+#define BANDEAU_CAR     '='
 
 /*Score*/
 #define GOMME_SC    10
@@ -94,7 +98,8 @@ const char DIR_LIST[NB_DIR] = { HAUT, BAS, GAUCHE, DROITE };
 #define CERISE_SC   100
 
 /*Durée*/
-#define PAUSE_MS 200   /* durée d'une itération en millisecondes */
+#define PAUSE_MS 150   /* durée d'une itération en millisecondes */
+#define FANT_PERIODE 8 /* les fantômes sautent 1 itération sur FANT_PERIODE (vitesse = 7/8 de celle de Pacman) */
 
 /* ---------- Types ---------- */
 typedef char t_plateau[NB_LIGNES][NB_COLONNES];
@@ -184,6 +189,38 @@ int compterGommes(t_plateau plateau){
 }
 
 /**
+ * @brief Affiche le bandeau décoratif : une ligne de BANDEAU_CAR, le titre centré,
+ *        puis une seconde ligne de BANDEAU_CAR, sur la largeur du plateau.
+ */
+void afficherBandeau(void){
+    int longTitre = 0;
+
+    while (TITRE[longTitre] != '\0'){
+        longTitre++;
+    }
+    int marge = (BANDEAU_LARGEUR - longTitre - 2) / 2;
+
+    for (int i = 0; i < BANDEAU_LARGEUR; i++){
+        printf("%c", BANDEAU_CAR);
+    }
+    printf("\n");
+
+    for (int i = 0; i < marge; i++){
+        printf("%c", BANDEAU_CAR);
+    }
+    printf(" %s ", TITRE);
+    for (int i = marge + longTitre + 2; i < BANDEAU_LARGEUR; i++){
+        printf("%c", BANDEAU_CAR);
+    }
+    printf("\n");
+
+    for (int i = 0; i < BANDEAU_LARGEUR; i++){
+        printf("%c", BANDEAU_CAR);
+    }
+    printf("\n\n");
+}
+
+/**
  * @brief Affiche l'entête puis le plateau avec les 5 personnages.
  * @param plateau le plateau (murs, gommes)
  * @param message message de l'entête (READY, GAME OVER ou "")
@@ -195,6 +232,7 @@ void afficher(t_plateau plateau, char message[],
               const t_fantome ligFant, const t_fantome colFant){
 
     effacerEcran();
+    afficherBandeau();
     printf("%s\n\n", message);
 
     for (int lig = 0; lig < NB_LIGNES; lig++){
@@ -243,7 +281,7 @@ int estLibre(t_plateau plateau, int lig, int col){
     return (plateau[lig][col] != MUR) && !(lig==PORTE_LIG && (col==PORTE_COL_1 || col==PORTE_COL_2));
 }
 
-/** @brief Retourne 1 si la case est occupé par un autre fantome  (uniquement utilisé dans la boite)*/
+/** @brief Retourne 1 si la case est occupé par un autre fantome  (uniquement utilisé dans la boite) */
 int estOccupee(int lig, int col, t_fantome ligFant, t_fantome colFant){
     for (int fantome = 0; fantome < NB_FANTOMES; fantome++){
         if (ligFant[fantome]==lig && colFant[fantome]==col){
@@ -459,7 +497,7 @@ void gererCerise(t_plateau plateau, int *dureeCerise, int *nbApparitions, int nb
     }
 }
 
-
+/** @brief Retourne 1 si il y a collision entre Pacman et un fantome (superposition ou croisement) */
 int collision(int ligPac, int colPac, int ancLigPac, int ancColPac, t_fantome ligFant, t_fantome colFant, t_fantome ancLigFant, t_fantome ancColFant){
     for (int fantome = 0; fantome < NB_FANTOMES; fantome++){
         if ((ligPac==ligFant[fantome] && colPac==colFant[fantome]) ||
@@ -471,9 +509,7 @@ int collision(int ligPac, int colPac, int ancLigPac, int ancColPac, t_fantome li
     return 0;
 }
 
-/**
- * @brief créer le message d'entête avec le score et le nombre de gommes restantes (+ les décos)
- */
+/** @brief créer le message d'entête avec le score et le nombre de gommes restantes (+ les décos) */
 void creerEntete(t_entete entete, int score, int nbGommesRestantes, char message[]){
     if (strcmp("", message)!=0){
         sprintf(entete, "   SCORE : %d  |  GOMMES RESTANTES : %d | %s", score, nbGommesRestantes, message);
@@ -535,6 +571,8 @@ int main(void){
 
     t_entete entete = "";
 
+    int iteration = 0; /* numéro de l'itération en cours */
+
     int partieFinie = 0; /* 1 si la partie est terminé 0 sinon */
 
     int score = 0;
@@ -576,26 +614,34 @@ int main(void){
         deplacerPacman(plateau, &ligPac, &colPac, &dirActuelle, dirDemandee);
 
         /* 4. déplacement des fantômes (distances calculées depuis la nouvelle position de Pacman) */
-        calculerDistances(plateau, ligPac, colPac, distPac);
+        /* Les fantômes sont plus lents : ils ne bougent pas 1 itération sur FANT_PERIODE */
+        if (iteration % FANT_PERIODE != FANT_PERIODE - 1){
+            calculerDistances(plateau, ligPac, colPac, distPac);
 
-        deplacerFantome(plateau, BLINKY, distPac, ligFant, colFant, dirFant, dehors);
-        deplacerFantome(plateau, INKY, distPac, ligFant, colFant, dirFant, dehors);
-        deplacerFantome(plateau, PINKY, distPac, ligFant, colFant, dirFant, dehors);
-        deplacerFantome(plateau, CLYDE, distPac, ligFant, colFant, dirFant, dehors);
+            deplacerFantome(plateau, BLINKY, distPac, ligFant, colFant, dirFant, dehors);
+            deplacerFantome(plateau, INKY, distPac, ligFant, colFant, dirFant, dehors);
+            deplacerFantome(plateau, PINKY, distPac, ligFant, colFant, dirFant, dehors);
+            deplacerFantome(plateau, CLYDE, distPac, ligFant, colFant, dirFant, dehors);
+        }
+        iteration++;
 
-        /* 5. manger la case actuelle (+ score) */
-        manger(plateau, ligPac, colPac, &score, &nbGommesRestantes, &nbGommesMangees);
-
-        /* 6. gestion de l'apparition de la cerise*/
-        gererCerise(plateau, &dureeCerise, &nbApparitionsCerise, nbGommesMangees);
-
-        /* 7. si il n'y a plus de gomme alors = victoire*/
-        if (nbGommesRestantes==0){
+        /* 5. collision avec un fantôme = défaite */
+        if (collision(ligPac, colPac, ancLigPac, ancColPac, ligFant, colFant, ancLigFant, ancColFant)){
             partieFinie = 1;
         }
 
-        /* 8. collision avec un fantôme = défaite */
-        if (collision(ligPac, colPac, ancLigPac, ancColPac, ligFant, colFant, ancLigFant, ancColFant)){
+        /* Il ne faut pas que le score change, que les gommes soient mangées
+        ou que la cerise apparaisse si la partie est finie */
+        if (!partieFinie){
+            /* 6. manger la case actuelle (+ score) */
+            manger(plateau, ligPac, colPac, &score, &nbGommesRestantes, &nbGommesMangees);
+
+            /* 7. gestion de l'apparition de la cerise */
+            gererCerise(plateau, &dureeCerise, &nbApparitionsCerise, nbGommesMangees);
+        }
+
+        /* 8. si il n'y a plus de gomme alors = victoire */
+        if (nbGommesRestantes==0){
             partieFinie = 1;
         }
 
