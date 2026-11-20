@@ -1,5 +1,5 @@
 /**
- * @file pacman_v3.c
+ * @file pacman_v2.c
  * @brief SAE S1.01 - Pacman, version 3
  *
  * Contenu de la version 3 :
@@ -27,6 +27,13 @@
 #define PORTE_COL_1  13
 #define PORTE_COL_2  14
 
+/*Direction*/
+#define NB_DIR   4
+#define HAUT    'z'
+#define BAS     's'
+#define DROITE  'd'
+#define GAUCHE  'q'
+
 /*Personnage*/
 #define PACMAN   'G'
 #define NB_FANTOMES 4
@@ -39,10 +46,6 @@
 
 /*Position signifiant "entité absente" (non affichée) : un seul pour Pacman, un par fantôme*/
 #define POS_ABSENTE -1
-
-/*Tableaux*/
-const char FANT_SPRITE[NB_FANTOMES] = {'B','I','P','C'}; /* Liste des sprites des fantômes */
-const int POS_ABSENTE_FANT[NB_FANTOMES] = {POS_ABSENTE, POS_ABSENTE, POS_ABSENTE, POS_ABSENTE};
 
 /*Position initiale entité*/
 #define PACMAN_LIG  23
@@ -60,6 +63,11 @@ const int POS_ABSENTE_FANT[NB_FANTOMES] = {POS_ABSENTE, POS_ABSENTE, POS_ABSENTE
 #define CLYDE_LIG   14
 #define CLYDE_COl   15
 
+/*Tableaux*/
+const char FANT_SPRITE[NB_FANTOMES] = {'B','I','P','C'}; /* Liste des sprites des fantômes */
+const int POS_ABSENTE_FANT[NB_FANTOMES] = {POS_ABSENTE, POS_ABSENTE, POS_ABSENTE, POS_ABSENTE};
+const char DIR_LIST[NB_DIR] = { HAUT, BAS, GAUCHE, DROITE };
+
 /*Objet*/
 #define GOMME         '.'
 #define SUPER_GOMME   'O'
@@ -73,12 +81,6 @@ const int POS_ABSENTE_FANT[NB_FANTOMES] = {POS_ABSENTE, POS_ABSENTE, POS_ABSENTE
 #define CERISE_SEUIL_2 170
 /*Durée d'apparition de la cerise (en itération)*/
 #define CERISE_DUREE 30
-
-/*Direction*/
-#define HAUT    'z'
-#define BAS     's'
-#define DROITE  'd'
-#define GAUCHE  'q'
 
 /*Message*/
 #define M_READY  "READY"
@@ -98,6 +100,7 @@ typedef char t_plateau[NB_LIGNES][NB_COLONNES];
 typedef char t_entete[ENTETE_TAILLE];
 typedef char t_fantome_dir[NB_FANTOMES];
 typedef int t_fantome[NB_FANTOMES];
+typedef int t_distances[NB_LIGNES][NB_COLONNES];
 
 /* ---------- Fonctions système (portables Linux / Windows) ---------- */
 
@@ -239,6 +242,31 @@ int estLibre(t_plateau plateau, int lig, int col){
     return (plateau[lig][col] != MUR) && !(lig==PORTE_LIG && (col==PORTE_COL_1 || col==PORTE_COL_2));
 }
 
+/** @brief Retourne la direction opposée. */
+char directionOpposee(char dir){
+    if (dir == HAUT){
+        return BAS;
+    } else if (dir == BAS){
+        return HAUT;
+    }
+
+    if (dir == GAUCHE){
+        return DROITE;
+    }
+    return GAUCHE;
+}
+
+/** @brief Retourne la direction de la sortie de la boite au fantome. */
+char directionSortie(int col){
+    if (col < PORTE_COL_1){
+        return DROITE;
+    } else if (col > PORTE_COL_1){
+        return GAUCHE;
+    } else {
+        return HAUT;
+    }
+}
+
 /**
  * @brief Déplace Pacman d'une case.
  *        On essaie d'abord la direction demandée par le joueur ; si elle est
@@ -258,6 +286,111 @@ void deplacerPacman(t_plateau plateau, int *lig, int *col,
         *col = c;
     }
 }
+
+/**
+ * @brief Calcule, pour chaque case, le nombre de pas pour rejoindre (ligPac, colPac)
+ *        en contournant les murs (parcours en largeur). Tunnel inclus.
+ *        Une case inaccessible vaut -1.
+ */
+void calculerDistances(t_plateau plateau, int ligPac, int colPac, t_distances dist){
+    int fileLig[NB_LIGNES * NB_COLONNES];
+    int fileCol[NB_LIGNES * NB_COLONNES];
+    int debut = 0, fin = 0;
+    int lig, col;
+
+    for (int l = 0; l < NB_LIGNES; l++){
+        for (int c = 0; c < NB_COLONNES; c++){
+            dist[l][c] = -1;
+        }
+    }
+
+    dist[ligPac][colPac] = 0;
+    fileLig[fin] = ligPac;
+    fileCol[fin] = colPac;
+    fin++;
+
+    while (debut < fin){
+        int l = fileLig[debut];
+        int c = fileCol[debut];
+        debut++;
+
+        for (int i = 0; i < NB_DIR; i++){
+            caseVoisine(l, c, DIR_LIST[i], &lig, &col);
+            if (lig >= 0 && lig < NB_LIGNES && estLibre(plateau, lig, col) && dist[lig][col] == -1){
+                dist[lig][col] = dist[l][c] + 1;
+                fileLig[fin] = lig;
+                fileCol[fin] = col;
+                fin++;
+            }
+        }
+    }
+}
+
+/**
+ * @brief Déplace un fantôme d'une case.
+ *        Dans la boîte : il rejoint la sortie.
+ *        Dehors : il ne fait jamais demi-tour, sauf en cul-de-sac.
+ *        Blinky choisit la direction qui le rapproche le plus de Pacman
+ *        (distance réelle dans le labyrinthe, voir calculerDistances),
+ *        les autres fantômes choisissent au hasard.
+ */
+void deplacerFantome(t_plateau plateau, int fantome, t_distances distPac,
+                    t_fantome ligFant, t_fantome colFant, t_fantome_dir dirFant, t_fantome dehors){
+
+    char dir = dirFant[fantome];
+    char dirActuelle = dirFant[fantome];
+    int lig, col;
+    char valides[NB_DIR];
+    int nbValides = 0;
+
+    if (!dehors[fantome]){
+        dir = directionSortie(colFant[fantome]);
+
+        caseVoisine(ligFant[fantome], colFant[fantome], dir, &lig, &col);
+        ligFant[fantome] = lig;
+        colFant[fantome] = col;
+
+        if (ligFant[fantome] < PORTE_LIG){
+            dehors[fantome] = 1;
+        }
+
+    } else {
+        for (int i = 0; i < NB_DIR; i++){
+            caseVoisine(ligFant[fantome], colFant[fantome], DIR_LIST[i], &lig, &col);
+            if (estLibre(plateau, lig, col) && DIR_LIST[i] != directionOpposee(dirActuelle)){
+                valides[nbValides] = DIR_LIST[i];
+                nbValides ++;
+            }
+        }
+
+        if (nbValides == 0){
+            dir = directionOpposee(dirActuelle);
+        } else if (fantome == BLINKY){
+            /* Blinky : la direction valide qui minimise la distance réelle à Pacman */
+            int distMin = -1;
+            for (int i = 0; i < nbValides; i++){
+                caseVoisine(ligFant[fantome], colFant[fantome], valides[i], &lig, &col);
+                int d = distPac[lig][col];
+                if (d != -1 && (distMin == -1 || d < distMin)){
+                    distMin = d;
+                    dir = valides[i];
+                }
+            }
+            if (distMin == -1){
+                dir = valides[0]; /* Pacman inaccessible : on avance quand même */
+            }
+        } else {
+            dir = valides[rand() % nbValides];
+        }
+
+        caseVoisine(ligFant[fantome], colFant[fantome], dir, &lig, &col);
+        ligFant[fantome] = lig;
+        colFant[fantome] = col;
+    }
+
+    dirFant[fantome] = dir;
+}
+
 /**
  * @brief Mange la case en dessous de Pacman.
  *        Augmente le score (Gomme = 10, Super Gomme = 50, Cerise = 100)
@@ -291,7 +424,7 @@ void manger(t_plateau plateau, int ligPac, int colPac,
  *        Remet le compteur à 0 si la cerise a été mangé
  *        Fait apparaître la cerise si le score atteint 70 ou 170
  */
-void gererCerise(t_plateau plateau, int score, int *dureeCerise, int nbGommesMangees){
+void gererCerise(t_plateau plateau, int *dureeCerise, int *nbApparitions, int nbGommesMangees){
 
     if (plateau[CERISE_LIG][CERISE_COL] == CERISE){
         /* cerise à l'écran : le compteur diminue, elle disparaît à 0 */
@@ -303,9 +436,11 @@ void gererCerise(t_plateau plateau, int score, int *dureeCerise, int nbGommesMan
     } else {
         /* pas de cerise (mangée ou pas encore apparue) */
         *dureeCerise = 0;
-        if ((nbGommesMangees == CERISE_SEUIL_1) || (nbGommesMangees == CERISE_SEUIL_2)){
+        if ((*nbApparitions == 0 && (nbGommesMangees) >= CERISE_SEUIL_1) ||
+            (*nbApparitions == 1 && (nbGommesMangees) >= CERISE_SEUIL_2)){
             plateau[CERISE_LIG][CERISE_COL] = CERISE;
             *dureeCerise = CERISE_DUREE;
+            (*nbApparitions)++;
         }
     }
 }
@@ -344,11 +479,18 @@ int main(void){
     t_fantome_dir dirFant;
     t_fantome dehors; /* 0 = encore dans la boîte, 1 = sorti */
 
+    dirFant[BLINKY] = HAUT;
+    dirFant[INKY] = HAUT;
+    dirFant[PINKY] = HAUT;
+    dirFant[CLYDE] = HAUT;
+
     /* Les fantômes commencent dans la boîte */
     dehors[INKY] = 0;
     dehors[PINKY] = 0;
     dehors[CLYDE] = 0;
     dehors[BLINKY] = 1; /* Blinky commencent hors de la boîte */
+
+    t_distances distPac; /* distance de chaque case à Pacman */
 
     t_entete entete = "";
 
@@ -357,6 +499,7 @@ int main(void){
     int score = 0;
     int nbGommesMangees = 0;
     int dureeCerise = 0;
+    int nbApparitionsCerise = 0; /* nombre de cerises déjà apparues (0, 1 ou 2) */
 
 
     /* Initialisation du plateau */
@@ -383,19 +526,27 @@ int main(void){
         /* 2. déplacement de Pacman */
         deplacerPacman(plateau, &ligPac, &colPac, &dirActuelle, dirDemandee);
 
-        /* 3. manger la case actuelle (+ score) */
+        /* 3. déplacement des fantômes (distances calculées depuis la nouvelle position de Pacman) */
+        calculerDistances(plateau, ligPac, colPac, distPac);
+
+        deplacerFantome(plateau, BLINKY, distPac, ligFant, colFant, dirFant, dehors);
+        deplacerFantome(plateau, INKY, distPac, ligFant, colFant, dirFant, dehors);
+        deplacerFantome(plateau, PINKY, distPac, ligFant, colFant, dirFant, dehors);
+        deplacerFantome(plateau, CLYDE, distPac, ligFant, colFant, dirFant, dehors);
+
+        /* 4. manger la case actuelle (+ score) */
         manger(plateau, ligPac, colPac, &score, &nbGommesRestantes, &nbGommesMangees);
 
-        /* 4. gestion de l'apparition de la cerise*/
-        gererCerise(plateau, score, &dureeCerise, nbGommesMangees);
+        /* 5. gestion de l'apparition de la cerise*/
+        gererCerise(plateau, &dureeCerise, &nbApparitionsCerise, nbGommesMangees);
 
-        /* 5. collision avec un fantôme (immobile dans cette version) */
+        /* 6. collision avec un fantôme (immobile dans cette version) */
         if ((ligPac == ligFant[BLINKY] && colPac == colFant[BLINKY]) || (ligPac == ligFant[INKY] && colPac == colFant[INKY]) ||
             (ligPac == ligFant[PINKY] && colPac == colFant[PINKY]) || (ligPac == ligFant[CLYDE] && colPac == colFant[CLYDE])){
             partieFinie = 1;
         }
 
-        /* 6. affichage */
+        /* 7. affichage */
         if (partieFinie){
             sprintf(entete, "   SCORE : %d  |  GOMMES RESTANTES : %d  |  %s", score, nbGommesRestantes, M_LOSE);
             /* en fin de partie, plus de personnages à l'écran */
