@@ -1,5 +1,5 @@
 /**
- * @file pacman_v2.c
+ * @file pacman_v3.c
  * @brief SAE S1.01 - Pacman, version 3
  *
  * Contenu de la version 3 :
@@ -237,9 +237,20 @@ void caseVoisine(int lig, int col, char dir, int *nouvLig, int *nouvCol){
     }
 }
 
-/** @brief Retourne 1 si Pacman peut aller sur cette case (pas un mur). */
+/** @brief Retourne 1 si on peut aller sur cette case (pas un mur). */
 int estLibre(t_plateau plateau, int lig, int col){
     return (plateau[lig][col] != MUR) && !(lig==PORTE_LIG && (col==PORTE_COL_1 || col==PORTE_COL_2));
+}
+
+/** @brief Retourne 1 si la case est occupé par un autre fantome  (uniquement utilisé dans la boite)*/
+int estOccupee(int lig, int col, t_fantome ligFant, t_fantome colFant){
+    for (int fantome = 0; fantome < NB_FANTOMES; fantome++){
+        if (ligFant[fantome]==lig && colFant[fantome]==col){
+            return 1;
+        }
+    }
+
+    return 0;
 }
 
 /** @brief Retourne la direction opposée. */
@@ -347,8 +358,10 @@ void deplacerFantome(t_plateau plateau, int fantome, t_distances distPac,
         dir = directionSortie(colFant[fantome]);
 
         caseVoisine(ligFant[fantome], colFant[fantome], dir, &lig, &col);
-        ligFant[fantome] = lig;
-        colFant[fantome] = col;
+        if (!estOccupee(lig, col, ligFant, colFant)){
+            ligFant[fantome] = lig;
+            colFant[fantome] = col;
+        }
 
         if (ligFant[fantome] < PORTE_LIG){
             dehors[fantome] = 1;
@@ -422,7 +435,7 @@ void manger(t_plateau plateau, int ligPac, int colPac,
 /**
  * @brief Gere l'apparition de la cerise.
  *        Remet le compteur à 0 si la cerise a été mangé
- *        Fait apparaître la cerise si le score atteint 70 ou 170
+ *        Fait apparaître la cerise si le nombre de gommes mangées atteint 70 ou 170
  */
 void gererCerise(t_plateau plateau, int *dureeCerise, int *nbApparitions, int nbGommesMangees){
 
@@ -540,7 +553,7 @@ int main(void){
         /* 5. gestion de l'apparition de la cerise*/
         gererCerise(plateau, &dureeCerise, &nbApparitionsCerise, nbGommesMangees);
 
-        /* 6. collision avec un fantôme (immobile dans cette version) */
+        /* 6. collision avec un fantôme (à refaire car pas adapter au mouvement des fantomes) */
         if ((ligPac == ligFant[BLINKY] && colPac == colFant[BLINKY]) || (ligPac == ligFant[INKY] && colPac == colFant[INKY]) ||
             (ligPac == ligFant[PINKY] && colPac == colFant[PINKY]) || (ligPac == ligFant[CLYDE] && colPac == colFant[CLYDE])){
             partieFinie = 1;
