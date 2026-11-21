@@ -108,7 +108,7 @@ typedef char t_fantome_dir[NB_FANTOMES];
 typedef int t_fantome[NB_FANTOMES];
 typedef int t_distances[NB_LIGNES][NB_COLONNES];
 
-/* ---------- Fonctions système (portables Linux / Windows) ---------- */
+/* ---------- Fonctions système ---------- */
 
 static struct termios g_ancienTerm;
 static int g_ancienFlags;
