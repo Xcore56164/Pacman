@@ -230,6 +230,15 @@ void afficherBandeau(void){
     printf("\n\n");
 }
 
+/** @brief créer le message d'entête avec le score et le nombre de gommes restantes (+ les décos) */
+void creerEntete(t_entete entete, int score, int nbGommesRestantes, char message[]){
+    if (strcmp("", message)!=0){
+        sprintf(entete, "   SCORE : %d  |  GOMMES RESTANTES : %d | %s", score, nbGommesRestantes, message);
+    } else {
+        sprintf(entete, "   SCORE : %d  |  GOMMES RESTANTES : %d", score, nbGommesRestantes);
+    }
+}
+
 /**
  * @brief Affiche l'entête puis le plateau avec les 5 personnages.
  * @param plateau le plateau (murs, gommes)
@@ -453,6 +462,8 @@ void deplacerFantome(t_plateau plateau, int fantome, t_distances distPac,
     dirFant[fantome] = dir;
 }
 
+/* ---------- Actions & Interactions ---------- */
+
 /**
  * @brief Mange la case en dessous de Pacman.
  *        Augmente le score (Gomme = 10, Super Gomme = 50, Cerise = 100)
@@ -517,15 +528,6 @@ int collision(int ligPac, int colPac, int ancLigPac, int ancColPac, t_fantome li
         }
     }
     return 0;
-}
-
-/** @brief créer le message d'entête avec le score et le nombre de gommes restantes (+ les décos) */
-void creerEntete(t_entete entete, int score, int nbGommesRestantes, char message[]){
-    if (strcmp("", message)!=0){
-        sprintf(entete, "   SCORE : %d  |  GOMMES RESTANTES : %d | %s", score, nbGommesRestantes, message);
-    } else {
-        sprintf(entete, "   SCORE : %d  |  GOMMES RESTANTES : %d", score, nbGommesRestantes);
-    }
 }
 
 /* ---------- Programme principal ---------- */
