@@ -8,7 +8,7 @@
  * - Condition de victoire
  * 
  * @author Thomas Mousseau
- * @date 18 nov. 2026
+ * @date 21 nov. 2026
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -110,27 +110,37 @@ typedef int t_distances[NB_LIGNES][NB_COLONNES];
 
 /* ---------- Fonctions système (portables Linux / Windows) ---------- */
 
+static struct termios g_ancienTerm;
+static int g_ancienFlags;
+
 /** @brief Fait une pause de nbMs millisecondes. */
 void pause_ms(int nbMs){
     usleep(nbMs * 1000);
 }
 
-/** @brief Retourne 1 si une touche a été frappée, 0 sinon. */
-int toucheFrappee(void){
-    struct termios ancien, nouveau;
-    int ch, ancienFlags;
+/** @brief Désactive l'écho et le mode canonique, lecture non bloquante. */
+void desactiverEcho(void){
+    struct termios nouveau;
 
-    tcgetattr(STDIN_FILENO, &ancien);
-    nouveau = ancien;
+    tcgetattr(STDIN_FILENO, &g_ancienTerm);
+    nouveau = g_ancienTerm;
     nouveau.c_lflag &= ~(ICANON | ECHO);          /* pas d'attente d'Entrée, pas d'écho */
     tcsetattr(STDIN_FILENO, TCSANOW, &nouveau);
-    ancienFlags = fcntl(STDIN_FILENO, F_GETFL, 0);
-    fcntl(STDIN_FILENO, F_SETFL, ancienFlags | O_NONBLOCK);
 
-    ch = getchar();
+    g_ancienFlags = fcntl(STDIN_FILENO, F_GETFL, 0);
+    fcntl(STDIN_FILENO, F_SETFL, g_ancienFlags | O_NONBLOCK);
+}
 
-    tcsetattr(STDIN_FILENO, TCSANOW, &ancien);
-    fcntl(STDIN_FILENO, F_SETFL, ancienFlags);
+/** @brief Restaure l'écho et le mode canonique, lecture non bloquante. */
+void restaurerEcho(void){
+    tcsetattr(STDIN_FILENO, TCSANOW, &g_ancienTerm);
+    fcntl(STDIN_FILENO, F_SETFL, g_ancienFlags);
+}
+
+/** @brief Retourne 1 si une touche a été frappée, 0 sinon. */
+int toucheFrappee(void){
+    int ch = getchar();
+
     if (ch != EOF){
         ungetc(ch, stdin);
         return 1;
