@@ -3,6 +3,7 @@
  * @brief SAE S1.01 - Pacman, version 4
  *
  * Contenu de la version 4 :
+ * - Refonte graphique de l'interface
  * - Vie et reset
  * - Super gomme et état effrayés
  * - Fantôme mort et retour à la boite
@@ -21,55 +22,57 @@
 #include <unistd.h>
 #include <termios.h>
 #include <fcntl.h>
+#include <sys/ioctl.h>
 
 #include <signal.h>
 
 /* ---------- Constantes ---------- */
 /*Plateau*/
-#define NB_LIGNES    31
-#define NB_COLONNES  28
+#define NB_LIGNES   31
+#define NB_COLONNES 28
 #define FICHIER_PLATEAU "grillePacman.txt"
-#define MUR      '#'
-#define VIDE     ' '
-#define PORTE_LIG    12
-#define PORTE_COL_1  13
-#define PORTE_COL_2  14
+#define MUR   '#'
+#define PORTE '='
+#define VIDE  ' '
+#define PORTE_LIG   12
+#define PORTE_COL_1 13
+#define PORTE_COL_2 14
 
 /*Direction*/
-#define NB_DIR   4
-#define HAUT    'z'
-#define BAS     's'
-#define DROITE  'd'
-#define GAUCHE  'q'
+#define NB_DIR  4
+#define HAUT   'z'
+#define BAS    's'
+#define DROITE 'd'
+#define GAUCHE 'q'
 
 /*Personnage*/
-#define PACMAN   'G'
+#define PACMAN     'G'
 #define NB_FANTOMES 4
 
 /*Identifiants des fantômes*/
-#define BLINKY   0
-#define INKY     1
-#define PINKY    2
-#define CLYDE    3
+#define BLINKY 0
+#define INKY   1
+#define PINKY  2
+#define CLYDE  3
 
 /*Position signifiant "entité absente" (non affichée) : un seul pour Pacman, un par fantôme*/
 #define POS_ABSENTE -1
 
 /*Position initiale entité*/
-#define PACMAN_LIG  23
-#define PACMAN_COL  13
+#define PACMAN_LIG 23
+#define PACMAN_COL 13
 
-#define BLINKY_LIG  11
-#define BLINKY_COl  13
+#define BLINKY_LIG 11
+#define BLINKY_COl 13
 
-#define INKY_LIG    14
-#define INKY_COl    11
+#define INKY_LIG   14
+#define INKY_COl   11
 
-#define PINKY_LIG   14
-#define PINKY_COl   13
+#define PINKY_LIG  14
+#define PINKY_COl  13
 
-#define CLYDE_LIG   14
-#define CLYDE_COl   15
+#define CLYDE_LIG  14
+#define CLYDE_COl  15
 
 /*Tableaux*/
 const char FANT_SPRITE[NB_FANTOMES] = {'B','I','P','C'}; /* Liste des sprites des fantômes */
@@ -78,9 +81,9 @@ const int FANT_COL[NB_FANTOMES] = {BLINKY_COl, INKY_COl, PINKY_COl, CLYDE_COl};
 const char DIR_LIST[NB_DIR] = { HAUT, BAS, GAUCHE, DROITE };
 
 /*Objet*/
-#define GOMME         '.'
-#define SUPER_GOMME   'O'
-#define CERISE        'c'
+#define GOMME       '.'
+#define SUPER_GOMME 'O'
+#define CERISE      'c'
 
 /*Position de la cerise*/
 #define CERISE_LIG 17
@@ -91,18 +94,10 @@ const char DIR_LIST[NB_DIR] = { HAUT, BAS, GAUCHE, DROITE };
 /*Durée d'apparition de la cerise (en itération)*/
 #define CERISE_DUREE 30
 
-/*Message*/
-#define M_READY  "READY"
-#define M_LOSE   "GAME OVER"
-#define ENTETE_TAILLE 80
-#define TITRE    "P A C M A N"
-#define BANDEAU_LARGEUR (NB_COLONNES * 2)   /* largeur du plateau affiché (2 caractères par case) */
-#define BANDEAU_CAR     '='
-
 /*Score*/
-#define GOMME_SC    10
-#define SGOMME_SC   50
-#define CERISE_SC   100
+#define GOMME_SC  10
+#define SGOMME_SC 50
+#define CERISE_SC 100
 
 /*Vie de pacman*/
 #define NB_VIES 2
@@ -110,6 +105,39 @@ const char DIR_LIST[NB_DIR] = { HAUT, BAS, GAUCHE, DROITE };
 /*Durée*/
 #define PAUSE_MS 150   /* durée d'une itération en millisecondes */
 #define FANT_PERIODE 8 /* les fantômes sautent 1 itération sur FANT_PERIODE (vitesse = 7/8 de celle de Pacman) */
+
+/*Couleurs (codes ANSI)*/
+#define C_RESET    "\033[0m"
+#define C_MUR      "\033[94m"        /* bleu brillant */
+#define C_PORTE    "\033[38;5;217m"  /* rose pale (palette 256 couleurs) */
+#define C_GOMME    "\033[37m"        /* blanc */
+#define C_SGOMME   "\033[1;97m"      /* blanc brillant, gras */
+#define C_CERISE   "\033[1;31m"      /* rouge gras*/
+#define C_PACMAN   "\033[1;33m"      /* jaune gras */
+
+#define C_BANDEAU  "\033[94m"        /* bleu brillant */
+#define C_TITRE    "\033[1;33m"      /* jaune gras */
+#define C_ENTETE   "\033[97m"        /* blanc brillant */
+#define C_ROUGE    "\033[1;31m"      /* rouge gras */
+
+/*Message*/
+#define M_READY  C_TITRE "READY" C_RESET
+#define M_OVER   C_ROUGE "GAME OVER" C_RESET
+#define ENTETE_TAILLE 160
+#define TITRE    "P A C M A N"
+#define BANDEAU_LARGEUR (NB_COLONNES * 2)   /* largeur du plateau affiché (2 caractères par case) */
+#define BANDEAU_CAR     '='
+
+/*Taille minimale du terminal*/
+#define TERM_LIGNES_MIN  (NB_LIGNES + 9)
+#define TERM_COLONNES_MIN BANDEAU_LARGEUR
+
+const char *FANT_COULEUR[NB_FANTOMES] = {
+    "\033[31m",          /* Blinky : rouge */
+    "\033[36m",          /* Inky : cyan */
+    "\033[95m",          /* Pinky : rose */
+    "\033[38;5;208m"     /* Clyde : orange (palette 256 couleurs)*/
+};
 
 /* ---------- Types ---------- */
 typedef char t_plateau[NB_LIGNES][NB_COLONNES];
@@ -151,9 +179,19 @@ static int g_ancienFlags;
 
 static volatile sig_atomic_t g_interrompu = 0;
 
-/** @brief Appelé quand l'utilisateur fait Ctrl+C : demmande l'arrêt de la boucle. */
-void gererInterruption(int signal){
-    (void)signal;
+/** @brief Retourne 1 si le terminal est assez grand pour afficher le jeu. */
+int terminalAssezGrand(void){
+    struct winsize taille;
+
+    if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &taille) == -1){
+        return 1; /* taille inconnue (sortie redirigée) : on ne bloque pas */
+    }
+    return taille.ws_row >= TERM_LIGNES_MIN && taille.ws_col >= TERM_COLONNES_MIN;
+}
+
+/** @brief Appelé quand l'utilisateur fait Ctrl+C : demande l'arrêt de la boucle. */
+void gererInterruption(int sig){
+    (void)sig;
     g_interrompu = 1;
 }
 
@@ -173,12 +211,18 @@ void desactiverEcho(void){
 
     g_ancienFlags = fcntl(STDIN_FILENO, F_GETFL, 0);
     fcntl(STDIN_FILENO, F_SETFL, g_ancienFlags | O_NONBLOCK);
+
+    printf("\033[?25l"); /* curseur invisible */
+    fflush(stdout);
 }
 
 /** @brief Restaure l'écho et le mode canonique, lecture non bloquante. */
 void restaurerEcho(void){
     tcsetattr(STDIN_FILENO, TCSANOW, &g_ancienTerm);
     fcntl(STDIN_FILENO, F_SETFL, g_ancienFlags);
+
+    printf("\033[0m\033[?25h"); /* couleurs normales + curseur visible */
+    fflush(stdout);
 }
 
 /** @brief Retourne 1 si une touche a été frappée, 0 sinon. */
@@ -197,9 +241,14 @@ char lireTouche(void){
     return (char)getchar();
 }
 
-/** @brief Efface l'écran et replace le curseur en haut à gauche. */
+/** @brief Efface l'écran et replace le curseur en haut à gauche (une seule fois à la première image). */
 void effacerEcran(void){
     system("clear");
+}
+
+/** @brief Replace le curseur en haut à gauche sans effacer (utilisé à chaque image). */
+void replacerCurseur(void){
+    printf("\033[H");
 }
 
 /* ---------- Plateau ---------- */
@@ -224,6 +273,11 @@ void chargerPlateau(t_plateau plateau, char fichier[]){
         fgetc(f);
     }
     fclose(f);
+}
+
+/* Retourne 1 si la case fait partie de la porte de la boîte */
+int estPorte(int lig, int col){
+    return lig == PORTE_LIG && (col == PORTE_COL_1 || col == PORTE_COL_2);
 }
 
 /**
@@ -266,6 +320,20 @@ void initPersonnages(t_pacman *pac, t_fantome fantomes[]){
     fantomes[BLINKY].dehors = 1; /* Blinky commence hors de la boîte */
 }
 
+/** @brief Retourne la couleur d'un élément du décor (mur, gomme, super gomme, cerise) */
+const char *couleurDecor(char car){
+    if (car == MUR){
+        return C_MUR;
+    } else if (car == GOMME){
+        return C_GOMME;
+    } else if (car == SUPER_GOMME){
+        return C_SGOMME;
+    } else if (car == CERISE){
+        return C_CERISE;
+    }
+    return C_RESET;
+}
+
 /**
  * @brief Affiche le bandeau décoratif : une ligne de BANDEAU_CAR, le titre centré,
  *        puis une seconde ligne de BANDEAU_CAR, sur la largeur du plateau.
@@ -278,24 +346,36 @@ void afficherBandeau(void){
     }
     int marge = (BANDEAU_LARGEUR - longTitre - 2) / 2;
 
+    printf("%s", C_BANDEAU);
     for (int i = 0; i < BANDEAU_LARGEUR; i++){
         printf("%c", BANDEAU_CAR);
     }
-    printf("\n");
+    printf("%s\n", C_RESET);
 
+    printf("%s", C_BANDEAU);
     for (int i = 0; i < marge; i++){
         printf("%c", BANDEAU_CAR);
     }
-    printf(" %s ", TITRE);
+    printf(" %s%s%s%s ", C_TITRE, TITRE, C_RESET, C_BANDEAU);
     for (int i = marge + longTitre + 2; i < BANDEAU_LARGEUR; i++){
         printf("%c", BANDEAU_CAR);
     }
-    printf("\n");
+    printf("%s\n", C_RESET);
 
+    printf("%s", C_BANDEAU);
     for (int i = 0; i < BANDEAU_LARGEUR; i++){
         printf("%c", BANDEAU_CAR);
     }
-    printf("\n\n");
+    printf("%s\n\n", C_RESET);
+}
+
+/** @brief créer le message d'entête avec le score et le nombre de gommes restantes (+ les décos) */
+void creerEntete(t_entete entete, int score, int nbGommesRestantes, char message[]){
+    if (strcmp("", message)!=0){
+        snprintf(entete, ENTETE_TAILLE, C_ENTETE "   SCORE : %d  |  GOMMES RESTANTES : %d |" C_RESET " %s", score, nbGommesRestantes, message);
+    } else {
+        snprintf(entete, ENTETE_TAILLE, C_ENTETE "   SCORE : %d  |  GOMMES RESTANTES : %d" C_RESET, score, nbGommesRestantes);
+    }
 }
 
 /**
@@ -306,36 +386,48 @@ void afficherBandeau(void){
  * @param pac Pacman
  * @param fantomes tableau des fantômes
  */
-void afficher(t_plateau plateau, char message[], int vies,
+void afficher(t_plateau plateau, char entete[], int vies,
               const t_pacman *pac, const t_fantome fantomes[]){
 
-    effacerEcran();
+    replacerCurseur();
     afficherBandeau();
-    printf("%s\n\n", message);
+    printf("%s\033[K\n\n", entete);
 
     for (int lig = 0; lig < NB_LIGNES; lig++){
         for (int col = 0; col < NB_COLONNES; col++){
+            char car = plateau[lig][col];
+            const char *couleur = couleurDecor(car);
+
+            /* parcourt à l'envers : en cas de superposition,
+        on affiche en priorité Blinky, Inky, Pinky, Clyde dans cet ordre */
+            for (int fantome = NB_FANTOMES - 1; fantome >=0; fantome--){
+                if (lig == fantomes[fantome].lig && col == fantomes[fantome].col){
+                    car = FANT_SPRITE[fantome];
+                    couleur = FANT_COULEUR[fantome];
+                }
+            }
+
             if (lig == pac->lig && col == pac->col){
-                printf("%2c", PACMAN);
-            } else if (lig == fantomes[BLINKY].lig && col == fantomes[BLINKY].col){
-                printf("%2c", FANT_SPRITE[BLINKY]);
-            } else if (lig == fantomes[INKY].lig && col == fantomes[INKY].col){
-                printf("%2c", FANT_SPRITE[INKY]);
-            } else if (lig == fantomes[PINKY].lig && col == fantomes[PINKY].col){
-                printf("%2c", FANT_SPRITE[PINKY]);
-            } else if (lig == fantomes[CLYDE].lig && col == fantomes[CLYDE].col){
-                printf("%2c", FANT_SPRITE[CLYDE]);
+                car = PACMAN;
+                couleur = C_PACMAN;
+            }
+            
+            if (car == VIDE && estPorte(lig, col)){
+                printf("%s%2c%s", C_PORTE, PORTE, C_RESET);
+            } else if (car == VIDE){
+                printf("  ");
             } else {
-                printf("%2c", plateau[lig][col]);
+                printf("%s%2c%s", couleur, car, C_RESET);
             }
         }
         printf("\n");
     }
-    printf("\n VIES : ");
+    printf("\n %sVIES :%s ", C_PACMAN, C_RESET);
     for (int i = 0; i < vies; i++){
-        printf("%c ", PACMAN);
+        printf("%s%c%s ", C_PACMAN, PACMAN, C_RESET);
     }
-    printf("\n");
+    printf("\033[K\n");
+    printf("\033[J");
     fflush(stdout);
 }
 
@@ -361,7 +453,7 @@ void caseVoisine(int lig, int col, char dir, int *nouvLig, int *nouvCol){
 
 /** @brief Retourne 1 si on peut aller sur cette case (pas un mur). */
 int estLibre(t_plateau plateau, int lig, int col){
-    return (plateau[lig][col] != MUR) && !(lig==PORTE_LIG && (col==PORTE_COL_1 || col==PORTE_COL_2));
+    return (plateau[lig][col] != MUR) && !estPorte(lig, col);
 }
 
 /** @brief Retourne 1 si la case est occupé par un autre fantome  (uniquement utilisé dans la boite) */
@@ -591,17 +683,28 @@ int collision(const t_pacman *pac, const t_fantome fantomes[]){
     return 0;
 }
 
-/** @brief créer le message d'entête avec le score et le nombre de gommes restantes (+ les décos) */
-void creerEntete(t_entete entete, int score, int nbGommesRestantes, char message[]){
-    if (strcmp("", message)!=0){
-        sprintf(entete, "   SCORE : %d  |  GOMMES RESTANTES : %d | %s", score, nbGommesRestantes, message);
-    } else {
-        sprintf(entete, "   SCORE : %d  |  GOMMES RESTANTES : %d", score, nbGommesRestantes);
-    }
-}
-
 /* ---------- Programme principal ---------- */
 int main(void){
+    static char tampon[32768]; /* image tampon (environ 10Ko) */
+    setvbuf(stdout, tampon, _IOFBF, sizeof(tampon));
+    
+    if (isatty(STDOUT_FILENO)){
+        printf("\033[8;%d;%dt", TERM_LIGNES_MIN, TERM_COLONNES_MIN);
+        fflush(stdout);
+    }
+    
+    int essais = 0;
+    while (!terminalAssezGrand() && essais < 10){
+        pause_ms(200);
+        essais++;
+    }
+
+    /* Vérifie si le terminal est assez grand : si le terminal est trop petit le jeu s'arréte */
+    if (!terminalAssezGrand()){
+        printf("Terminal trop petit : il faut au moins %d lignes x %d colonnes.\n", TERM_LIGNES_MIN, TERM_COLONNES_MIN);
+        return EXIT_FAILURE;
+    }
+
     t_plateau plateau;
     t_pacman pacman;
     t_fantome fantomes[NB_FANTOMES];
@@ -630,6 +733,7 @@ int main(void){
 
     /* Écran de départ */
     creerEntete(entete, partie.score, partie.nbGommesRestantes, M_READY);
+    effacerEcran();
     afficher(plateau, entete, partie.vies, &pacman, fantomes);
 
     /* Désactivation de l'écho et gestion des interruption */
@@ -703,7 +807,7 @@ int main(void){
 
         /* 9. affichage */
         if (partie.partieFinie){
-            creerEntete(entete, partie.score, partie.nbGommesRestantes, M_LOSE);
+            creerEntete(entete, partie.score, partie.nbGommesRestantes, M_OVER);
             /* en fin de partie, plus de personnages à l'écran */
             pacman.lig = POS_ABSENTE;
             pacman.col = POS_ABSENTE;
