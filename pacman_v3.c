@@ -18,6 +18,8 @@
 #include <termios.h>
 #include <fcntl.h>
 
+#include <signal.h>
+
 /* ---------- Constantes ---------- */
 /*Plateau*/
 #define NB_LIGNES    31
@@ -112,6 +114,14 @@ typedef int t_distances[NB_LIGNES][NB_COLONNES];
 
 static struct termios g_ancienTerm;
 static int g_ancienFlags;
+
+static volatile sig_atomic_t g_interrompu = 0;
+
+/** @brief Appelé quand l'utilisateur fait Ctrl+C : demande l'arrêt de la boucle. */
+void gererInterruption(int sig){
+    (void)sig;
+    g_interrompu = 1;
+}
 
 /** @brief Fait une pause de nbMs millisecondes. */
 void pause_ms(int nbMs){
@@ -532,6 +542,7 @@ int collision(int ligPac, int colPac, int ancLigPac, int ancColPac, t_fantome li
 
 /* ---------- Programme principal ---------- */
 int main(void){
+
     t_plateau plateau;
 
     /* position initiale de Pacman (lignes/colonnes comptées à partir de 0) */
@@ -602,7 +613,15 @@ int main(void){
     /* Écran de départ */
     creerEntete(entete, score, nbGommesRestantes, M_READY);
     afficher(plateau, entete, ligPac, colPac, ligFant, colFant);
+
+    /* Désactivation de l'écho et gestion des interruption */
+    desactiverEcho();
+    signal(SIGINT, gererInterruption); /* Ctrl+C */
+    signal(SIGTERM, gererInterruption); /* kill, fermeture normale */
+
+    /* Pause de 3sec */
     pause_ms(3000);
+
 
     /* Boucle de jeu : une itération = une case de déplacement */
     while (!partieFinie){
@@ -669,5 +688,6 @@ int main(void){
             pause_ms(PAUSE_MS);
         }
     }
+    restaurerEcho();
     return EXIT_SUCCESS;
 }
