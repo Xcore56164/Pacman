@@ -74,6 +74,14 @@
 #define CLYDE_LIG  14
 #define CLYDE_COl  15
 
+/*État d'un fantôme*/
+#define ETAT_NORMAL   0
+#define ETAT_EFFRAYE  1
+#define ETAT_MORT     2
+
+#define SPRITE_EFFRAYE 'F'
+#define SPRITE_MORT    'o'
+
 /*Tableaux*/
 const char FANT_SPRITE[NB_FANTOMES] = {'B','I','P','C'}; /* Liste des sprites des fantômes */
 const int FANT_LIG[NB_FANTOMES] = {BLINKY_LIG, INKY_LIG, PINKY_LIG, CLYDE_LIG};
@@ -84,6 +92,10 @@ const char DIR_LIST[NB_DIR] = { HAUT, BAS, GAUCHE, DROITE };
 #define GOMME       '.'
 #define SUPER_GOMME 'O'
 #define CERISE      'c'
+
+/*Super gomme*/
+#define DUREE_EFFRAYE     75  /* en itérations (11,25s)*/
+#define EFFRAYE_CLIGNOTE  18  /* clignotement pendant les dernières  itérations */
 
 /*Position de la cerise*/
 #define CERISE_LIG 17
@@ -104,16 +116,25 @@ const char DIR_LIST[NB_DIR] = { HAUT, BAS, GAUCHE, DROITE };
 
 /*Durée*/
 #define PAUSE_MS 150   /* durée d'une itération en millisecondes */
-#define FANT_PERIODE 8 /* les fantômes sautent 1 itération sur FANT_PERIODE (vitesse = 7/8 de celle de Pacman) */
+
+/*Vitesses (en % de la vitesse de Pacman : 100 = 1 case par itération, 50 = 1 case toutes les 2 itérations, 150 = 3 cases toutes les 2 itérations)*/
+#define PROGRESSION_CASE 100  /* progression nécessaire pour avancer d'une case */
+#define VITESSE_PACMAN   100
+#define VITESSE_FANTOME  94   /* original (niv. 1) : fantôme 75 % / Pacman 80 % de la vitesse max = 93,75 % */
+#define VITESSE_EFFRAYE  63   /* original (niv. 1) : 50 / 80 = 62,5 % */
+#define VITESSE_MORT     200  /* original : yeux très rapides (valeur approximative) */
 
 /*Couleurs (codes ANSI)*/
-#define C_RESET    "\033[0m"
-#define C_MUR      "\033[94m"        /* bleu brillant */
-#define C_PORTE    "\033[38;5;217m"  /* rose pale (palette 256 couleurs) */
-#define C_GOMME    "\033[37m"        /* blanc */
-#define C_SGOMME   "\033[1;97m"      /* blanc brillant, gras */
-#define C_CERISE   "\033[1;31m"      /* rouge gras*/
-#define C_PACMAN   "\033[1;33m"      /* jaune gras */
+#define C_RESET      "\033[0m"
+#define C_MUR        "\033[94m"        /* bleu brillant */
+#define C_PORTE      "\033[38;5;217m"  /* rose pale (palette 256 couleurs) */
+#define C_GOMME      "\033[37m"        /* blanc */
+#define C_SGOMME     "\033[1;97m"      /* blanc brillant, gras */
+#define C_CERISE     "\033[1;31m"      /* rouge gras*/
+#define C_PACMAN     "\033[1;33m"      /* jaune gras */
+#define C_EFFRAYE_1  "\033[37m"        /* blanc */
+#define C_EFFRAYE_2  "\033[94m"
+#define C_MORT       "\033[97m"
 
 #define C_BANDEAU  "\033[94m"        /* bleu brillant */
 #define C_TITRE    "\033[1;33m"      /* jaune gras */
@@ -150,6 +171,7 @@ typedef struct {
     int ancLig, ancCol;     /* position avant le dernier déplacement */
     char dirActuelle;       /* direction actuelle */
     char dirDemandee;       /* direction demandée par le joueur */
+    int progression;        /* part de case déjà parcourue (en %), report d'une itération à l'autre */
 } t_pacman;
 
 /** @brief Un fantôme : position, ancienne position, direction et état */
@@ -158,6 +180,8 @@ typedef struct {
     int ancLig, ancCol;     /* position avant le dernier déplacement */
     char dir;               /* direction actuelle */
     int dehors;             /* 0 = encore dans la boîte, 1 = sorti */
+    int etat;               /* état normale ou effrayé */
+    int progression;        /* part de case déjà parcourue (en %), report d'une itération à l'autre */
 } t_fantome;
 
 /** @brief État de la partie : score, compteurs, cerise, vies */
@@ -166,6 +190,8 @@ typedef struct {
     int nbGommesMangees;
     int nbGommesRestantes;
     int dureeCerise;
+    int dureeEffraye;        /* itérations restantes d'effet de la super gomme */
+    int nbFantomesManges;    /* fantômes mangés depuis la dernière super gomme (0 à 4) */
     int nbApparitionsCerise; /* nombre de cerises déjà apparues (0, 1 ou 2) */
     int iteration;           /* numéro de l'itération en cours */
     int partieFinie;         /* 1 si la partie est terminée, 0 sinon */
@@ -308,6 +334,7 @@ void initPersonnages(t_pacman *pac, t_fantome fantomes[]){
     /* Direction de Pacman */
     pac->dirActuelle = GAUCHE;   /* Pacman part vers la gauche */
     pac->dirDemandee = GAUCHE;
+    pac->progression = 0;
 
     
     /* Position, directions et présence des fantômes */
@@ -316,8 +343,30 @@ void initPersonnages(t_pacman *pac, t_fantome fantomes[]){
         fantomes[fantome].col = FANT_COL[fantome];
         fantomes[fantome].dir = HAUT;
         fantomes[fantome].dehors = 0; /* Les fantômes commencent dans la boîte */
+        fantomes[fantome].etat = ETAT_NORMAL;
+        fantomes[fantome].progression = 0;
     }
     fantomes[BLINKY].dehors = 1; /* Blinky commence hors de la boîte */
+}
+
+/** @brief Retourne le caractère et la couleur d'un fantôme selon son état (clignotement compris) */
+void apparenceFantome(int fantome, const t_fantome *f, const t_partie *partie, char * car, const char **couleur){
+    *car = FANT_SPRITE[fantome];
+    *couleur = FANT_COULEUR[fantome];
+
+    if (f->etat == ETAT_MORT){
+        *car = SPRITE_MORT;
+        *couleur = C_MORT;
+    } else if (f->etat == ETAT_EFFRAYE){
+        int clignote = partie->dureeEffraye <= EFFRAYE_CLIGNOTE && (partie->iteration / 2) % 2 == 0;
+
+        *couleur = C_EFFRAYE_1;
+
+        if (!clignote){
+            *car = SPRITE_EFFRAYE;
+            *couleur = C_EFFRAYE_2;
+        }
+    }
 }
 
 /** @brief Retourne la couleur d'un élément du décor (mur, gomme, super gomme, cerise) */
@@ -381,12 +430,12 @@ void creerEntete(t_entete entete, int score, int nbGommesRestantes, char message
 /**
  * @brief Affiche l'entête puis le plateau avec les 5 personnages.
  * @param plateau le plateau (murs, gommes)
- * @param message message de l'entête (READY, GAME OVER ou "")
- * @param vies nombre de vies restantes
+ * @param entete entete à afficher
+ * @param partie état de la partie (vies restantes, dureeEffraye)
  * @param pac Pacman
  * @param fantomes tableau des fantômes
  */
-void afficher(t_plateau plateau, char entete[], int vies,
+void afficher(t_plateau plateau, char entete[], t_partie partie,
               const t_pacman *pac, const t_fantome fantomes[]){
 
     replacerCurseur();
@@ -402,8 +451,7 @@ void afficher(t_plateau plateau, char entete[], int vies,
         on affiche en priorité Blinky, Inky, Pinky, Clyde dans cet ordre */
             for (int fantome = NB_FANTOMES - 1; fantome >=0; fantome--){
                 if (lig == fantomes[fantome].lig && col == fantomes[fantome].col){
-                    car = FANT_SPRITE[fantome];
-                    couleur = FANT_COULEUR[fantome];
+                    apparenceFantome(fantome, &fantomes[fantome], &partie, &car, &couleur);
                 }
             }
 
@@ -423,7 +471,7 @@ void afficher(t_plateau plateau, char entete[], int vies,
         printf("\n");
     }
     printf("\n %sVIES :%s ", C_PACMAN, C_RESET);
-    for (int i = 0; i < vies; i++){
+    for (int i = 0; i < partie.vies; i++){
         printf("%s%c%s ", C_PACMAN, PACMAN, C_RESET);
     }
     printf("\033[K\n");
@@ -493,6 +541,33 @@ char directionSortie(int col){
 }
 
 /**
+ * @brief Calcule le nombre de cases qu'un personnage parcourt à cette itération.
+ *        La vitesse s'ajoute à la progression ; chaque PROGRESSION_CASE atteinte
+ *        donne une case, et le reste est conservé pour les itérations suivantes.
+ *        Ex : vitesse 50 -> 0, 1, 0, 1... ; vitesse 150 -> 1, 2, 1, 2...
+ * @param vitesse vitesse du personnage (en % de celle de Pacman)
+ * @param progression [in/out] progression du personnage
+ * @return nombre de cases à parcourir (0, 1, 2...)
+ */
+int nbCasesAParcourir(int vitesse, int *progression){
+    *progression += vitesse;
+    int nbCases = *progression / PROGRESSION_CASE;
+    *progression %= PROGRESSION_CASE;
+    return nbCases;
+}
+
+/** @brief Retourne la vitesse d'un fantôme selon son état */
+int vitesseFantome(const t_fantome *f){
+    int vitesse = VITESSE_FANTOME;
+    if (f->etat == ETAT_EFFRAYE){
+        vitesse = VITESSE_EFFRAYE;
+    } else if (f->etat == ETAT_MORT){
+        vitesse = VITESSE_MORT;
+    }
+    return vitesse;
+}
+
+/**
  * @brief Déplace Pacman d'une case.
  *        On essaie d'abord la direction demandée par le joueur ; si elle est
  *        bloquée, Pacman continue dans sa direction actuelle (s'il peut).
@@ -512,11 +587,11 @@ void deplacerPacman(t_plateau plateau, t_pacman *pac){
 }
 
 /**
- * @brief Calcule, pour chaque case, le nombre de pas pour rejoindre (ligPac, colPac)
+ * @brief Calcule, pour chaque case, le nombre de pas pour rejoindre (lig, col)
  *        en contournant les murs (parcours en largeur). Tunnel inclus.
  *        Une case inaccessible vaut -1.
  */
-void calculerDistances(t_plateau plateau, int ligPac, int colPac, t_distances dist){
+void calculerDistances(t_plateau plateau, int ligCible, int colCible, t_distances dist){
     int fileLig[NB_LIGNES * NB_COLONNES];
     int fileCol[NB_LIGNES * NB_COLONNES];
     int debut = 0, fin = 0;
@@ -528,9 +603,9 @@ void calculerDistances(t_plateau plateau, int ligPac, int colPac, t_distances di
         }
     }
 
-    dist[ligPac][colPac] = 0;
-    fileLig[fin] = ligPac;
-    fileCol[fin] = colPac;
+    dist[ligCible][colCible] = 0;
+    fileLig[fin] = ligCible;
+    fileCol[fin] = colCible;
     fin++;
 
     while (debut < fin){
@@ -550,6 +625,43 @@ void calculerDistances(t_plateau plateau, int ligPac, int colPac, t_distances di
     }
 }
 
+/** @brief Déplace les fantomes morts d'une case vers l'entrée de la boîte puis les ressucite à l'intérieur. */
+void deplacerMorts(t_plateau plateau, t_fantome *f, t_distances distEntree){
+    int lig, col;
+
+    /* au-dessus de la porte : on descend dans la boîte */
+    if (f->lig == PORTE_LIG - 1 && (f->col == PORTE_COL_1 || f->col == PORTE_COL_2)){
+        f->dir = BAS;
+        f->lig++;
+        return;
+    }
+
+    /* dans la porte : on finit de descendre */
+    if (f->lig == PORTE_LIG && (f->col == PORTE_COL_1 || f->col == PORTE_COL_2)){
+        f->dir = BAS;
+        f->lig++;
+        f->etat = ETAT_NORMAL;  /* ressucité */
+        f->dehors = 0;          /* il ressortira comme au début de la partie */
+        return;
+    }
+
+    /* sinon : la case voisine libre qui rapproche le plus de l'entrée */
+    int distMin = -1;
+    char meilleur = f->dir;
+    for (int i = 0; i < NB_DIR; i++){
+        caseVoisine(f->lig, f->col, DIR_LIST[i], &lig, &col);
+        if (estLibre(plateau, lig, col) && distEntree[lig][col] != -1
+            && (distMin == -1 || distEntree[lig][col] < distMin)){
+            distMin = distEntree[lig][col];
+            meilleur = DIR_LIST[i];
+        }
+    }
+    f->dir = meilleur;
+    caseVoisine(f->lig, f->col, f->dir, &lig, &col);
+    f->lig = lig;
+    f->col = col;
+}
+
 /**
  * @brief Déplace un fantôme d'une case.
  *        Dans la boîte : il rejoint la sortie.
@@ -559,7 +671,7 @@ void calculerDistances(t_plateau plateau, int ligPac, int colPac, t_distances di
  *        les autres fantômes choisissent au hasard.
  */
 void deplacerFantome(t_plateau plateau, int fantome, t_distances distPac,
-                     t_fantome fantomes[]){
+                     t_fantome fantomes[], t_distances distEntree){
 
     t_fantome *f = &fantomes[fantome];
     char dir = f->dir;
@@ -582,6 +694,11 @@ void deplacerFantome(t_plateau plateau, int fantome, t_distances distPac,
         }
 
     } else {
+        if (f->etat == ETAT_MORT){
+            deplacerMorts(plateau, f, distEntree);
+            return;
+        }
+
         for (int i = 0; i < NB_DIR; i++){
             caseVoisine(f->lig, f->col, DIR_LIST[i], &lig, &col);
             if (estLibre(plateau, lig, col) && DIR_LIST[i] != directionOpposee(dirActuelle)){
@@ -592,6 +709,8 @@ void deplacerFantome(t_plateau plateau, int fantome, t_distances distPac,
 
         if (nbValides == 0){
             dir = directionOpposee(dirActuelle);
+        } else if (f->etat == ETAT_EFFRAYE) {
+            dir = valides[rand() % nbValides];
         } else if (fantome == BLINKY){
             /* Blinky : la direction valide qui minimise la distance réelle à Pacman */
             int distMin = -1;
@@ -645,6 +764,30 @@ void manger(t_plateau plateau, const t_pacman *pac, t_partie *partie){
     plateau[pac->lig][pac->col] = VIDE;
 }
 
+/** @brief Rend les fantômes vulnérables et fait demi-tour à ceux qui sont dehors. */
+void effrayerFantomes(t_partie *partie, t_fantome fantomes[]){
+    partie->dureeEffraye = DUREE_EFFRAYE;
+    partie->nbFantomesManges = 0;
+
+    for (int fantome = 0; fantome < NB_FANTOMES; fantome++){
+        if (fantomes[fantome].etat == ETAT_NORMAL){
+            fantomes[fantome].etat = ETAT_EFFRAYE;
+            if (fantomes[fantome].dehors){
+                fantomes[fantome].dir = directionOpposee(fantomes[fantome].dir);
+            }
+        }
+    }
+}
+
+/** @brief Calme les fantômes qui sont effrayés (fin de l'effet de la super gomme) */
+void calmerFantomes(t_fantome fantomes[]){
+    for (int fantome = 0; fantome < NB_FANTOMES; fantome++){
+        if (fantomes[fantome].etat == ETAT_EFFRAYE){
+            fantomes[fantome].etat = ETAT_NORMAL;
+        }
+    }
+}
+
 /**
  * @brief Gere l'apparition de la cerise.
  *        Remet le compteur à 0 si la cerise a été mangé
@@ -671,21 +814,38 @@ void gererCerise(t_plateau plateau, t_partie *partie){
     }
 }
 
+/** @brief Retourne 1 si le fantôme est sur le Pacman (superposition ou croisement) */
+int fantomeTouchePacman(const t_pacman *pac, const t_fantome *f){
+    return (pac->lig==f->lig && pac->col==f->col) ||
+            (pac->lig==f->ancLig && pac->col==f->ancCol
+                && pac->ancLig==f->lig && pac->ancCol==f->col);
+}
+
 /** @brief Retourne 1 si il y a collision entre Pacman et un fantome (superposition ou croisement) */
 int collision(const t_pacman *pac, const t_fantome fantomes[]){
     for (int fantome = 0; fantome < NB_FANTOMES; fantome++){
-        if ((pac->lig==fantomes[fantome].lig && pac->col==fantomes[fantome].col) ||
-            (pac->lig==fantomes[fantome].ancLig && pac->col==fantomes[fantome].ancCol
-                && pac->ancLig==fantomes[fantome].lig && pac->ancCol==fantomes[fantome].col)){
+        if (fantomes[fantome].etat == ETAT_NORMAL && fantomeTouchePacman(pac, &fantomes[fantome])){
             return 1;
         }
     }
     return 0;
 }
 
+/** @brief Pacman mange les fantômes effrayés qu'il touche (score 200, 400, 800, 1600) */
+void mangerFantomes(const t_pacman *pac, t_fantome fantomes[], t_partie *partie){
+    for (int fantome = 0; fantome < NB_FANTOMES; fantome++){
+        if (fantomes[fantome].etat == ETAT_EFFRAYE && fantomeTouchePacman(pac, &fantomes[fantome])){
+            fantomes[fantome].etat = ETAT_MORT;
+            partie->score += 200 * (1 << partie->nbFantomesManges);
+
+            partie->nbFantomesManges++;
+        }
+    }
+}
+
 /* ---------- Programme principal ---------- */
 int main(void){
-    static char tampon[32768]; /* image tampon (environ 10Ko) */
+    static char tampon[32768]; /* image tampon */
     setvbuf(stdout, tampon, _IOFBF, sizeof(tampon));
     
     if (isatty(STDOUT_FILENO)){
@@ -723,10 +883,15 @@ int main(void){
     partie.score = 0;
     partie.nbGommesMangees = 0;
     partie.dureeCerise = 0;
+    partie.dureeEffraye = 0;
     partie.nbApparitionsCerise = 0;
+    partie.nbFantomesManges = 0;
 
     /* Initialisation du plateau */
     chargerPlateau(plateau, FICHIER_PLATEAU);
+
+    t_distances distEntree; /* distance de chaque case à la porte de la boîte */
+    calculerDistances(plateau, PORTE_LIG - 1, PORTE_COL_1, distEntree);
 
     /* Vérification du nombre de gomme*/
     partie.nbGommesRestantes = compterGommes(plateau);
@@ -734,7 +899,7 @@ int main(void){
     /* Écran de départ */
     creerEntete(entete, partie.score, partie.nbGommesRestantes, M_READY);
     effacerEcran();
-    afficher(plateau, entete, partie.vies, &pacman, fantomes);
+    afficher(plateau, entete, partie, &pacman, fantomes);
 
     /* Désactivation de l'écho et gestion des interruption */
     desactiverEcho();
@@ -762,16 +927,27 @@ int main(void){
             fantomes[fantome].ancCol = fantomes[fantome].col;
         }
 
-        /* 3. déplacement de Pacman */
-        deplacerPacman(plateau, &pacman);
+        /* 3. déplacement de Pacman (selon sa vitesse) */
+        int nbCasesPacman = nbCasesAParcourir(VITESSE_PACMAN, &pacman.progression);
+        for (int i = 0; i < nbCasesPacman; i++){
+            deplacerPacman(plateau, &pacman);
+        }
+
+        if (partie.dureeEffraye > 0){
+            partie.dureeEffraye--;
+            if (partie.dureeEffraye == 0){
+                calmerFantomes(fantomes);
+            }
+        }
 
         /* 4. déplacement des fantômes (distances calculées depuis la nouvelle position de Pacman) */
-        /* Les fantômes sont plus lents : ils ne bougent pas 1 itération sur FANT_PERIODE */
-        if (partie.iteration % FANT_PERIODE != FANT_PERIODE - 1){
-            calculerDistances(plateau, pacman.lig, pacman.col, distPac);
+        /* Chaque fantôme avance selon sa vitesse (qui dépend de son état) */
+        calculerDistances(plateau, pacman.lig, pacman.col, distPac);
 
-            for (int fantome = 0; fantome < NB_FANTOMES; fantome++){
-                deplacerFantome(plateau, fantome, distPac, fantomes);
+        for (int fantome = 0; fantome < NB_FANTOMES; fantome++){
+            int nbCasesFantome = nbCasesAParcourir(vitesseFantome(&fantomes[fantome]), &fantomes[fantome].progression);
+            for (int i = 0; i < nbCasesFantome; i++){
+                deplacerFantome(plateau, fantome, distPac, fantomes, distEntree);
             }
         }
         partie.iteration++;
@@ -785,16 +961,25 @@ int main(void){
                 /* nouvelle tentative (-1 vie)*/
                 partie.vies--;
                 initPersonnages(&pacman, fantomes); /* Réinitialisation des personnages */
+                partie.dureeEffraye = 0;
                 creerEntete(entete, partie.score, partie.nbGommesRestantes, M_READY);
-                afficher(plateau, entete, partie.vies, &pacman, fantomes);
+                afficher(plateau, entete, partie, &pacman, fantomes);
                 pause_ms(3000); /* Pause de 3sec */
             }
         } else {
             /* Il ne faut pas que le score change, que les gommes soient mangées
         ou que la cerise apparaisse si la partie est finie */
 
+            /* manger les fantomes que Pacman touche */
+            mangerFantomes(&pacman, fantomes, &partie);
+
             /* 6. manger la case actuelle (+ score) */
+            int superGomme = (plateau[pacman.lig][pacman.col] == SUPER_GOMME); /* Est ce que pacman mange une super gomme ? */
             manger(plateau, &pacman, &partie);
+            /* Si pacman a mangé une super gomme alors les fantômes sont effrayés */
+            if (superGomme){
+                effrayerFantomes(&partie, fantomes);
+            }
 
             /* 7. gestion de l'apparition de la cerise */
             gererCerise(plateau, &partie);
@@ -815,11 +1000,11 @@ int main(void){
                 fantomes[fantome].lig = POS_ABSENTE;
                 fantomes[fantome].col = POS_ABSENTE;
             }
-            afficher(plateau, entete, partie.vies, &pacman, fantomes);
+            afficher(plateau, entete, partie, &pacman, fantomes);
         } else {
             creerEntete(entete, partie.score, partie.nbGommesRestantes, "");
 
-            afficher(plateau, entete, partie.vies, &pacman, fantomes);
+            afficher(plateau, entete, partie, &pacman, fantomes);
             pause_ms(PAUSE_MS);
         }
     }
