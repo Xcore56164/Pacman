@@ -26,12 +26,10 @@ Le cahier des charges laissait certains points ouverts. Voici les choix faits po
 - **Fantômes plus lents que Pacman** : ils vont à 7/8 de sa vitesse (ils sautent une itération sur huit).
 - **Blinky** poursuit Pacman grâce à la distance réelle dans le labyrinthe (parcours en largeur), pas à la distance à vol d'oiseau. Les autres fantômes se déplacent au hasard.
 - **Aucun demi-tour** pour un fantôme, sauf dans un cul-de-sac.
-- **Sortie de la boîte** : les fantômes sortent un par un, sans se superposer, et ne peuvent plus y rentrer.
+- **Sortie de la boîte** : les fantômes sortent un par un, pour ne pas se superposer, et ne peuvent plus y rentrer.
 - **Collisions par croisement** : si Pacman et un fantôme échangent leurs cases, c'est une collision.
-- **Cerise** : elle apparaît au centre quand 70 puis 170 gommes ont été mangées, et reste 30 itérations.
 - **Après une défaite**, le score ne change plus et plus aucune gomme n'est mangée.
 - **Bandeau décoratif** au-dessus de l'entête, et couleurs de l'interface.
-- **Linux uniquement** : la portabilité Windows a été retirée (le jeu utilise `termios`).
 
 ## Sommaire
 
