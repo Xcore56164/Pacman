@@ -70,7 +70,7 @@
 #define CLYDE_COl   15
 
 /*Tableaux*/
-const char FANT_SPRITE[NB_FANTOMES] = {'B','I','P','C'}; /* Liste des sprites des fantômes */
+const char FANT_SPRITE[NB_FANTOMES] = {'B','I','P','C'}; /* liste des sprites des fantômes */
 const int POS_ABSENTE_FANT[NB_FANTOMES] = {POS_ABSENTE, POS_ABSENTE, POS_ABSENTE, POS_ABSENTE}; /* positions "absentes" de tous les fantômes */
 const char DIR_LIST[NB_DIR] = { HAUT, BAS, GAUCHE, DROITE }; /* liste des directions possibles */
 
