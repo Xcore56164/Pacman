@@ -145,10 +145,7 @@ void effacerEcran(void);
 /* ---------- Plateau ---------- */
 
 /* Charge le plateau depuis le fichier */
-void chargerPlateau(t_plateau plateau, char fichier[]);
-
-/* Compte les gommes et super gommes */
-int compterGommes(t_plateau plateau);
+int chargerPlateau(t_plateau plateau, char fichier[]);
 
 /* Affiche le bandeau du titre */
 void afficherBandeau(void);
@@ -260,11 +257,8 @@ int main(void){
     int nbApparitionsCerise = 0; /* nombre de cerises déjà apparues (0, 1 ou 2) */
 
 
-    /* Initialisation du plateau */
-    chargerPlateau(plateau, FICHIER_PLATEAU);
-
-    /* Comptage des gommes à manger */
-    int nbGommesRestantes = compterGommes(plateau);
+    /* Initialisation du plateau et comptage des gommes */
+    int nbGommesRestantes = chargerPlateau(plateau, FICHIER_PLATEAU);
 
     /* Écran de départ */
     creerEntete(entete, score, nbGommesRestantes, M_READY);
@@ -410,8 +404,9 @@ void effacerEcran(void){
  * @param plateau [out] tableau à remplir
  * @param fichier nom du fichier
  */
-void chargerPlateau(t_plateau plateau, char fichier[]){
+int chargerPlateau(t_plateau plateau, char fichier[]){
     FILE *f = fopen(fichier, "r");
+    int nbGommes = 0;
 
     if (f == NULL){
         printf("Erreur : impossible d'ouvrir %s\n", fichier);
@@ -420,28 +415,16 @@ void chargerPlateau(t_plateau plateau, char fichier[]){
     for (int lig = 0; lig < NB_LIGNES; lig++){
         for (int col = 0; col < NB_COLONNES; col++){
             plateau[lig][col] = (char)fgetc(f);
+            if (plateau[lig][col] == GOMME ||
+                plateau[lig][col] == SUPER_GOMME) {
+                    nbGommes++;
+                }
         }
         /* on saute la fin de ligne (\n ou \r\n) */
         fgetc(f);
     }
     fclose(f);
-}
 
-/**
- * @brief Compte le nombre de gommes et de super gommes.
- * @param plateau le plateau
- * @return nombre de gommes et de super gommes présentes
- */
-int compterGommes(t_plateau plateau){
-    int nbGommes = 0;
-
-    for (int lig = 0; lig < NB_LIGNES; lig ++){
-        for (int col = 0; col < NB_COLONNES; col ++){
-            if (plateau[lig][col]==GOMME || plateau[lig][col]==SUPER_GOMME){
-                nbGommes ++;
-            }
-        }
-    }
     return nbGommes;
 }
 
@@ -450,11 +433,8 @@ int compterGommes(t_plateau plateau){
  *        puis une seconde ligne de BANDEAU_CAR, sur la largeur du plateau.
  */
 void afficherBandeau(void){
-    int longTitre = 0;
+    int longTitre = strlen(TITRE);
 
-    while (TITRE[longTitre] != '\0'){
-        longTitre++;
-    }
     int marge = (BANDEAU_LARGEUR - longTitre - 2) / 2;
 
     for (int i = 0; i < BANDEAU_LARGEUR; i++){
