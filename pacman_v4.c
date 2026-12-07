@@ -126,7 +126,8 @@ const int DISP_COL[NB_FANTOMES] = { 25, 2,  27,  0 };
 #define CERISE_SC 100
 
 /*Vies de Pacman (nombre de tentatives en plus de la première)*/
-#define NB_VIES 2
+#define NB_VIES         2
+#define SCORE_VIE_BONUS 10000 /* score nécessaire pour gagner une nouvelle vie */
 
 /*Durée*/
 #define PAUSE_MS  150                 /* durée d'une itération en millisecondes */
@@ -136,15 +137,15 @@ const int DISP_COL[NB_FANTOMES] = { 25, 2,  27,  0 };
   150 = 3 cases toutes les 2 itérations)*/
 #define PROGRESSION_CASE 100  /* progression nécessaire pour avancer d'une case */
 #define VITESSE_PACMAN   100
-#define VITESSE_FANTOME  94   /* original (niv. 1) : fantôme 75 % / Pacman 80 % de la vitesse max = 93,75 % */
+#define VITESSE_FANTOME  87   /* original (niv. 1) : fantôme 75 % / Pacman 80 % de la vitesse max = 93,75 % */
 #define VITESSE_EFFRAYE  63   /* original (niv. 1) : 50 / 80 = 62,5 % */
 #define VITESSE_MORT     200  /* original : yeux très rapides (valeur approximative) */
 
 /*Durées des phases par niveau, en itérations.
   Phases paires = dispersion, impaires = poursuite ; -1 = phase infinie*/
-const int PHASES_N1[8]   = {SEC(7), SEC(20), SEC(7), SEC(20), SEC(5), SEC(20),   SEC(5), -1};
-const int PHASES_N2_4[8] = {SEC(7), SEC(20), SEC(7), SEC(20), SEC(5), SEC(1033), 1,      -1};
-const int PHASES_N5[8]   = {SEC(5), SEC(20), SEC(5), SEC(20), SEC(5), SEC(1037), 1,      -1};
+const int PHASES_N1[8]   = {SEC(10), SEC(16), SEC(10), SEC(16), SEC(7), SEC(20),   SEC(5), -1};
+const int PHASES_N2_4[8] = {SEC(10), SEC(16), SEC(10), SEC(16), SEC(7), SEC(1033), 1,      -1};
+const int PHASES_N5[8]   = {SEC(7),  SEC(20), SEC(7),  SEC(20), SEC(5), SEC(1037), 1,      -1};
 
 const int ORDRE_SORTIE[NB_SORTANTS] = { PINKY, INKY, CLYDE };
 
@@ -152,9 +153,9 @@ const int ORDRE_SORTIE[NB_SORTANTS] = { PINKY, INKY, CLYDE };
 /* Limite du compteur personnel : [niveau 1, niveau 2, niveau 3+][fantôme] */
 const int LIMITE_INDIV[3][NB_FANTOMES] = {
     /* BLINKY PINKY INKY CLYDE */
-    {  0,     0,    30,  60 },
-    {  0,     0,     0,  50 },
-    {  0,     0,     0,   0 }
+    {  0,     30,   60,  120 },
+    {  0,      0,   25,   50 },
+    {  0,      0,    0,    0 }
 };
 
 /* Limite du compteur global, utilisé après une mort */
@@ -228,6 +229,7 @@ typedef struct {
     int nbGommesMangees;
     int nbGommesRestantes;
     int vies;
+    int nb1UP;                      /* nb de vie bonus obtenue */
     int dureeInactivite;            /* nb d'itérations pendant lesquelles Pacman n'a pas mangé de gomme*/
 
     /* Attribut Fantôme */
@@ -305,6 +307,9 @@ int estPorte(int lig, int col);
 
 /* Compte les gommes et super gommes */
 int compterGommes(tab_plateau plateau);
+
+/* Initialise les attributs de la partie */
+void initPartie(stc_partie *partie, tab_plateau plateau, int niveau);
 
 /* Place Pacman et les fantômes au départ (à chaque début de niveau) */
 void initPersonnages(stc_pacman *pac, stc_fantome fantomes[]);
@@ -455,35 +460,28 @@ int main(void){
     stc_fantome fantomes[NB_FANTOMES];
     stc_partie partie;
 
-    /* Initialise la position, la direction et les autres attributs des personnages */
-    initPersonnages(&pacman, fantomes);
-
     tab_entete entete = "";
 
-    partie.iteration = 0;
-    partie.partieFinie = 0;
-    partie.niveau = 1;
-    partie.indexPhase = 0;
-    partie.mode = MODE_DISPERSION;
-    partie.dureePhase = PHASES_N1[0];
-    partie.vies = NB_VIES;
-    partie.score = 0;
-    partie.nbGommesMangees = 0;
-    partie.dureeCerise = 0;
-    partie.dureeEffraye = 0;
-    partie.nbApparitionsCerise = 0;
-    partie.nbFantomesManges = 0;
-
-    initSortieBoite(&partie);
+    /* distance de chaque case à la porte de la boîte */
+    tab_distances distEntree;
 
     /* Initialisation du plateau */
     chargerPlateau(plateau, FICHIER_PLATEAU);
 
-    tab_distances distEntree; /* distance de chaque case à la porte de la boîte */
-    calculerDistances(plateau, PORTE_LIG - 1, PORTE_COL_1, distEntree);
+    /* Initialise la partie au niveau 1 */
+    initPartie(&partie, plateau, 1);
 
-    /* Comptage des gommes à manger */
-    partie.nbGommesRestantes = compterGommes(plateau);
+    /* Initialiser une seule fois au début de la partie */
+    partie.vies = NB_VIES;
+    partie.score = 0;
+    partie.nb1UP = 0;
+
+    /* Initialise la position, la direction et les autres attributs des personnages */
+    initPersonnages(&pacman, fantomes);
+
+    initSortieBoite(&partie);
+
+    calculerDistances(plateau, PORTE_LIG - 1, PORTE_COL_1, distEntree);
 
     /* Écran de départ */
     creerEntete(entete, partie.score, partie.nbGommesRestantes, M_READY);
@@ -589,12 +587,25 @@ int main(void){
             gererCerise(plateau, &partie);
         }
 
-        /* 10. s'il n'y a plus de gomme : victoire (la partie s'arrête) */
-        if (partie.nbGommesRestantes==0){
-            partie.partieFinie = 1;
+        /* 10. Augment la vie de 1 tous les SCORE_VIE_BONUS (ici tous les 10000) */
+        if (partie.score / SCORE_VIE_BONUS > partie.nb1UP) {
+            partie.nb1UP++;
+            if (partie.vies < 5) partie.vies++;
         }
 
-        /* 11. affichage (en fin de partie : message GAME OVER, victoire comme défaite) */
+        /* 11. s'il n'y a plus de gomme : on passe au niveau suivant */
+        if (partie.nbGommesRestantes==0){
+            chargerPlateau(plateau, FICHIER_PLATEAU);
+            initPartie(&partie, plateau, partie.niveau+1);
+            initPersonnages(&pacman, fantomes);
+            initSortieBoite(&partie);
+
+            creerEntete(entete, partie.score, partie.nbGommesRestantes, M_READY);
+            afficher(plateau, entete, partie, &pacman, fantomes);
+            pause_ms(3000);
+        }
+
+        /* 12. affichage (en fin de partie : message GAME OVER) */
         if (partie.partieFinie){
             creerEntete(entete, partie.score, partie.nbGommesRestantes, M_OVER);
             /* en fin de partie, plus de personnages à l'écran */
@@ -744,6 +755,21 @@ int compterGommes(tab_plateau plateau){
         }
     }
     return nbGommes;
+}
+
+void initPartie(stc_partie *partie, tab_plateau plateau, int niveau){
+    partie->iteration = 0;
+    partie->partieFinie = 0;
+    partie->niveau = niveau;
+    partie->indexPhase = 0;
+    partie->mode = MODE_DISPERSION;
+    partie->dureePhase = PHASES_N1[0];
+    partie->nbGommesMangees = 0;
+    partie->dureeCerise = 0;
+    partie->dureeEffraye = 0;
+    partie->nbApparitionsCerise = 0;
+    partie->nbFantomesManges = 0;
+    partie->nbGommesRestantes = compterGommes(plateau); /* Comptage des gommes à manger */
 }
 
 /**
